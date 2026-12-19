@@ -477,7 +477,10 @@
       <div class="bg-white rounded-2xl shadow-2xs border border-amber-200/90 overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 class="text-base font-bold text-slate-800">發心日期與時段所需人數設定</h2>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h2 class="text-base font-bold text-slate-800">發心日期與時段所需人數設定</h2>
+              <span id="admin-overbook-badge" class="hidden text-xs font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200"></span>
+            </div>
             <p class="text-xs text-slate-500 mt-0.5">手動調整各日期與時段的所需人數（不得低於目前已報名人數），變更後會即時同步至前台與月曆矩陣。</p>
           </div>
           <div class="flex items-center gap-2">
@@ -721,9 +724,33 @@
       updatePendingQueueBadge();
     }
 
+    function buildSanitizedCloudState(state) {
+      const cloned = JSON.parse(JSON.stringify(state || {}));
+      delete cloned.adminPassword;
+      return cloned;
+    }
+
+    async function copyTextToClipboard(text, successMsg) {
+      const str = String(text || '');
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(str);
+          showToast(successMsg, 'success');
+          return;
+        } catch (e) {}
+      }
+      const ta = document.createElement('textarea');
+      ta.value = str;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast(successMsg, 'success');
+    }
+
     function enqueuePendingSnapshot(forceOverwrite = false) {
       const ts = Number(appState.lastUpdatedAt || Date.now());
-      const snapshot = JSON.parse(JSON.stringify(appState));
+      const snapshot = buildSanitizedCloudState(appState);
       pendingSyncQueue.push({
         id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
         updatedAt: ts,
@@ -1009,13 +1036,7 @@
       params.set('station', '1');
       if (gasWebhookUrl) params.set('gas', gasWebhookUrl);
       const link = `${base}?${params.toString()}`;
-      const ta = document.createElement('textarea');
-      ta.value = link;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      showToast('已複製報到台專用連結！', 'success');
+      copyTextToClipboard(link, '已複製報到台專用連結！');
     }
 
     function validateVolunteerName(name) {
@@ -1538,8 +1559,9 @@
       if (formatErr) { cloudBlockedReason = formatErr; updateCloudStatusUI('error', '網址格式錯誤'); return false; }
       updateCloudStatusUI('syncing', '寫入中...');
       const ts = Number(appState.lastUpdatedAt || Date.now());
+      const safeState = buildSanitizedCloudState(appState);
       const formBody = new URLSearchParams();
-      formBody.append('payload', JSON.stringify({ updatedAt: ts, forceOverwrite: Boolean(forceOverwrite), state: appState }));
+      formBody.append('payload', JSON.stringify({ updatedAt: ts, forceOverwrite: Boolean(forceOverwrite), state: safeState }));
       try {
         await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: formBody.toString() });
         cloudBlockedReason = '';
@@ -1566,11 +1588,13 @@
       const remaining = [];
       try {
         for (const item of batch) {
+          const itemState = buildSanitizedCloudState(item.state || {});
+          itemState.deletedRecords = mergeTombstones(itemState.deletedRecords, appState.deletedRecords);
           const formBody = new URLSearchParams();
           formBody.append('payload', JSON.stringify({
             updatedAt: item.updatedAt,
-            forceOverwrite: Boolean(item.forceOverwrite),
-            state: item.state
+            forceOverwrite: false,
+            state: itemState
           }));
           try {
             await fetch(gasWebhookUrl, {
@@ -1613,7 +1637,7 @@
     function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? `雲端同步運作中${pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length} 筆）` : ''}` : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
     function saveCloudConfig() { if (!isAdminAuthenticated) return; const val = (document.getElementById('gas-webhook-url').value || '').trim(); gasWebhookUrl = val; localStorage.setItem(CLOUD_CONFIG_KEY, val); cloudBlockedReason = val ? validateGasUrl(val) : ''; updateCloudStatusUI(); startCloudPolling(); showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success'); }
     async function testAndPushCloud() { if (!isAdminAuthenticated) return; saveCloudConfig(); if (!gasWebhookUrl) return; appState.lastUpdatedAt = Date.now(); saveState(false); await pushStateToCloud(true, true); }
-    function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = `${window.location.href.split('?')[0]}?gas=${encodeURIComponent(url)}`; const ta = document.createElement('textarea'); ta.value = shareUrl; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); showToast('已複製含雲端參數的行者分享連結！', 'success'); }
+    function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = `${window.location.href.split('?')[0]}?gas=${encodeURIComponent(url)}`; copyTextToClipboard(shareUrl, '已複製含雲端參數的行者分享連結！'); }
 
     async function diagnoseCloudConnection() {
       const box = document.getElementById('cloud-diag-box');
@@ -1643,6 +1667,9 @@
       isSubmittingRegistration = true;
       document.getElementById('submit-registration-btn').disabled = true;
       try {
+        if (gasWebhookUrl && navigator.onLine) {
+          await syncFromCloudNow(false);
+        }
         const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
         let added = 0, skippedDup = 0;
         const nowTs = Date.now();
@@ -1987,7 +2014,7 @@
           const namesHtml = recs.length ? recs.map(r => `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-amber-50 text-amber-950 border border-amber-200 mr-1 mb-1">${escapeHtml(r.volunteer)}${r.phone ? ` / ${escapeHtml(r.phone)}` : ''}</span>`).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
           const statusBadge = rem <= 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">已額滿</span>` : `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">尚需 ${rem} 人</span>`;
           const modifyHtml = recs.length
-            ? `<div class="space-y-1.5 min-w-[160px]">${recs.map(r => `<div class="flex items-center justify-center gap-1.5 text-xs"><span class="font-semibold text-slate-700 truncate max-w-[64px]" title="${escapeHtml(r.volunteer)}">${escapeHtml(r.volunteer)}</span><select onchange="handleAttendanceModifySelect('${r.id}', this.value)" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"><option value="">請選擇</option><option value="edit">修改日期</option><option value="cancel">取消登記</option></select></div>`).join('')}</div>`
+            ? `<div class="space-y-1.5 min-w-[160px]">${recs.map(r => `<div class="flex items-center justify-center gap-1.5 text-xs"><span class="font-semibold text-slate-700 truncate max-w-[64px]" title="${escapeHtml(r.volunteer)}">${escapeHtml(r.volunteer)}</span><select onchange="handleAttendanceModifySelect('${r.id}', this.value, this)" class="px-2 py-1 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700"><option value="">請選擇</option><option value="edit">修改日期</option><option value="cancel">取消登記</option></select></div>`).join('')}</div>`
             : `<span class="text-xs text-slate-400">-</span>`;
           return `<tr class="hover:bg-slate-50/70"><td class="py-3 px-4 whitespace-nowrap text-xs font-bold text-slate-800">${escapeHtml(s.datePrefix)}</td><td class="py-3 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s.slotWindow)}（${s.hours}h）</td><td class="py-3 px-4 whitespace-nowrap text-center text-xs font-semibold text-slate-700">${recs.length} / ${s.needed}</td><td class="py-3 px-4">${namesHtml}</td><td class="py-3 px-4 whitespace-nowrap text-center">${statusBadge}</td><td class="py-3 px-4 text-center">${modifyHtml}</td></tr>`;
         }).join('') || `<tr><td colspan="6" class="py-8 text-center text-slate-400">查無符合條件的班次</td></tr>`;
@@ -2064,6 +2091,16 @@
             </td>
           </tr>`;
         }).join('') || `<tr><td colspan="5" class="py-6 text-center text-slate-400">查無符合日期的時段</td></tr>`;
+        const overbookedCount = md.shifts.filter(s => getShiftBookedCount(md, s.id) > Number(s.needed || 0)).length;
+        const obBadge = document.getElementById('admin-overbook-badge');
+        if (obBadge) {
+          if (overbookedCount > 0) {
+            obBadge.textContent = `超額警示：${overbookedCount} 個時段`;
+            obBadge.classList.remove('hidden');
+          } else {
+            obBadge.classList.add('hidden');
+          }
+        }
       }
     }
 
@@ -2092,7 +2129,8 @@
       renderRegisterView(); renderAttendanceView(); renderOverviewView(); renderAdminView(); updateFloatingBar();
     }
 
-    function handleAttendanceModifySelect(recordId, action) {
+    function handleAttendanceModifySelect(recordId, action, selectEl = null) {
+      if (selectEl) selectEl.value = '';
       if (action === 'edit') openVolunteerEditShiftModal(recordId);
       else if (action === 'cancel') cancelVolunteerReservation(recordId);
       renderOverviewView();
@@ -2187,7 +2225,8 @@
 
     function exportSystemJsonBackup() {
       if (!isAdminAuthenticated) return;
-      const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json;charset=utf-8' });
+      const safeBackup = buildSanitizedCloudState(appState);
+      const blob = new Blob([JSON.stringify(safeBackup, null, 2)], { type: 'application/json;charset=utf-8' });
       const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-backup-${formatTodayDateKey()}.json`; a.click(); URL.revokeObjectURL(url);
     }
 
