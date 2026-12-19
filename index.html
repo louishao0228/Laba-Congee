@@ -442,9 +442,14 @@
 
       <!-- 報名紀錄明細管理 -->
       <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
-        <div class="p-5 border-b border-slate-100 flex items-center justify-between">
-          <h2 class="text-base font-bold text-slate-800">報名紀錄明細管理</h2>
-          <span id="record-count-badge" class="text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">共 0 筆</span>
+        <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-base font-bold text-slate-800">報名紀錄明細管理</h2>
+            <span id="record-count-badge" class="text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">共 0 筆</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="exportRecordsExcel()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">下載報名明細 Excel（.xls）</button>
+          </div>
         </div>
         <div class="overflow-x-auto max-h-80 overflow-y-auto">
           <table class="w-full text-left border-collapse">
@@ -459,6 +464,35 @@
               </tr>
             </thead>
             <tbody id="admin-records-body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 發心日期與時段所需人數設定 -->
+      <div class="bg-white rounded-2xl shadow-2xs border border-amber-200/90 overflow-hidden">
+        <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">發心日期與時段所需人數設定</h2>
+            <p class="text-xs text-slate-500 mt-0.5">手動調整各日期與時段的所需人數（不得低於目前已報名人數），變更後會即時同步至前台與月曆矩陣。</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <select id="admin-quota-date-filter" onchange="renderAdminView()" class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部發心日期</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <tr>
+                <th class="py-3 px-4 font-bold">發心日期</th>
+                <th class="py-3 px-4 font-bold">時段</th>
+                <th class="py-3 px-4 font-bold text-center">已報名</th>
+                <th class="py-3 px-4 font-bold text-center">所需人數</th>
+                <th class="py-3 px-4 font-bold text-center">剩餘名額</th>
+              </tr>
+            </thead>
+            <tbody id="admin-shift-quotas-body" class="divide-y divide-slate-100 text-sm"></tbody>
           </table>
         </div>
       </div>
@@ -987,10 +1021,17 @@
 
     function normalizeIncomingState(parsed, remoteTs) {
       const monthsData = parsed && parsed.monthsData && typeof parsed.monthsData === 'object' ? parsed.monthsData : {};
+      const defaultShifts = buildLaha2027Shifts();
       if (!monthsData['2027-01']) {
-        monthsData['2027-01'] = { year: 2027, month: 1, shifts: buildLaha2027Shifts(), records: [] };
+        monthsData['2027-01'] = { year: 2027, month: 1, shifts: defaultShifts, records: [] };
       } else {
-        monthsData['2027-01'].shifts = buildLaha2027Shifts();
+        const incomingShifts = Array.isArray(monthsData['2027-01'].shifts) ? monthsData['2027-01'].shifts : [];
+        const incomingMap = Object.fromEntries(incomingShifts.map(s => [s && s.id, s]));
+        monthsData['2027-01'].shifts = defaultShifts.map(ds => {
+          const prev = incomingMap[ds.id];
+          const customNeeded = prev && Number.isFinite(Number(prev.needed)) ? Math.max(0, Math.round(Number(prev.needed))) : ds.needed;
+          return { ...ds, needed: customNeeded };
+        });
         if (!Array.isArray(monthsData['2027-01'].records)) monthsData['2027-01'].records = [];
       }
       return {
@@ -1759,6 +1800,51 @@
           return `<tr><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-500">${escapeHtml(r.timestamp || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap"><div class="font-bold text-slate-900">${escapeHtml(r.volunteer)}</div><div class="text-xs text-slate-500">${escapeHtml(r.phone || '-')}</div></td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-600">${escapeHtml(emerg)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center text-xs font-semibold">${escapeHtml(r.participated || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s ? s.label : r.shiftId)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center space-x-1.5"><button type="button" onclick="openVolunteerEditShiftModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">修改日期</button><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">刪除</button></td></tr>`;
         }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">尚無報名紀錄</td></tr>`;
       }
+
+      const quotaDateFilter = document.getElementById('admin-quota-date-filter');
+      if (quotaDateFilter && quotaDateFilter.options.length <= 1) {
+        Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
+          const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; quotaDateFilter.appendChild(opt);
+        });
+      }
+      const selectedQuotaDate = quotaDateFilter ? quotaDateFilter.value : 'ALL';
+      const quotaBody = document.getElementById('admin-shift-quotas-body');
+      if (quotaBody) {
+        const visibleShifts = md.shifts.filter(s => selectedQuotaDate === 'ALL' || s.dateKey === selectedQuotaDate);
+        quotaBody.innerHTML = visibleShifts.map(s => {
+          const booked = getShiftBookedCount(md, s.id);
+          const rem = Math.max(0, Number(s.needed || 0) - booked);
+          return `<tr>
+            <td class="py-2.5 px-4 whitespace-nowrap text-xs font-bold text-slate-800">${escapeHtml(s.datePrefix)}</td>
+            <td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s.slotWindow)}（${s.hours}h）</td>
+            <td class="py-2.5 px-4 whitespace-nowrap text-center text-xs font-semibold text-slate-700">${booked} 人</td>
+            <td class="py-2.5 px-4 whitespace-nowrap text-center">
+              <input type="number" min="${booked}" step="1" value="${Number(s.needed || 0)}" onchange="updateShiftNeededQuota('${s.id}', this.value)" class="w-20 px-2 py-1 rounded-lg border border-slate-300 text-xs text-center font-bold text-amber-950" />
+            </td>
+            <td class="py-2.5 px-4 whitespace-nowrap text-center">
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold ${rem <= 0 ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800'}">${rem <= 0 ? '已額滿' : `尚需 ${rem} 人`}</span>
+            </td>
+          </tr>`;
+        }).join('') || `<tr><td colspan="5" class="py-6 text-center text-slate-400">查無符合日期的時段</td></tr>`;
+      }
+    }
+
+    function updateShiftNeededQuota(shiftId, rawValue) {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData();
+      const shift = md.shifts.find(s => s.id === shiftId);
+      if (!shift) return;
+      const booked = getShiftBookedCount(md, shiftId);
+      const parsed = Math.round(Number(rawValue));
+      if (!Number.isFinite(parsed) || parsed < booked) {
+        showToast(`${shift.label} 所需人數不得低於目前已報名人數（${booked} 人）。`, 'error');
+        renderAdminView();
+        return;
+      }
+      shift.needed = parsed;
+      saveState();
+      renderAll();
+      showToast(`已更新 ${shift.label} 所需人數為 ${parsed} 人`, 'success');
     }
 
     function renderAll() {
@@ -1862,29 +1948,31 @@
       const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-backup-${formatTodayDateKey()}.json`; a.click(); URL.revokeObjectURL(url);
     }
 
-    function importSystemJsonBackup(event) {
-      if (!isAdminAuthenticated) return;
-      const file = event?.target?.files?.[0]; if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        try { appState = normalizeIncomingState(JSON.parse(String(reader.result || '')), Date.now()); selectedShiftIds.clear(); saveState(); renderAll(); showToast('已匯入 JSON 備份並還原', 'success'); }
-        catch (e) { showToast('JSON 格式錯誤，無法還原', 'error'); }
-      };
-      reader.readAsText(file, 'utf-8'); event.target.value = '';
-    }
-
-    function exportStatsCSV() {
+    function exportRecordsExcel() {
       if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
-      const headers = ['登記時間', '行者姓名', '手機號碼', '緊急聯絡人', '緊急聯絡電話', '是否參與過', '曾參與組別', '日期與時段', '出席狀態', '簽到', '簽退', '簽到裝置', '核定時數', '備註'];
-      const rows = md.records.map(r => {
+      const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        const roleText = r.participated === '是' ? (Array.isArray(r.participatedRoles) ? r.participatedRoles.map(role => (role === '其它' && r.participatedOther) ? `其它(${r.participatedOther})` : role).join('、') : '') : '';
-        return [r.timestamp || '', r.volunteer || '', r.phone || '', r.emergencyContact || '', r.emergencyPhone || '', r.participated || '', roleText, s ? s.label : r.shiftId, r.attendance || 'PENDING', r.checkInTime || '', r.checkOutTime || '', r.checkInStationId || '', Number(r.approvedHours ?? 0), r.note || r.applicantNote || ''];
-      });
-      const csv = '\uFEFF' + [headers, ...rows].map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
-      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-${formatTodayDateKey()}.csv`; a.click(); URL.revokeObjectURL(url);
+        return `<tr>
+          <td>${escapeHtml(r.timestamp || '')}</td>
+          <td>${escapeHtml(r.volunteer || '')}</td>
+          <td>${escapeHtml(r.phone || '')}</td>
+          <td>${escapeHtml(r.emergencyContact || '')}</td>
+          <td>${escapeHtml(r.emergencyPhone || '')}</td>
+          <td>${escapeHtml(formatParticipatedSummary(r))}</td>
+          <td>${escapeHtml(s ? s.dateKey : '')}</td>
+          <td>${escapeHtml(s ? s.slotWindow : r.shiftId)}</td>
+          <td>${escapeHtml(r.applicantNote || r.note || '')}</td>
+        </tr>`;
+      }).join('');
+      const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>緊急聯絡人</th><th>緊急聯絡電話</th><th>是否參與過</th><th>發心日期</th><th>時段</th><th>備註事項</th></tr>${bodyRows}</table></body></html>`;
+      const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url;
+      a.download = `laha-congee-2027-records-${formatTodayDateKey()}.xls`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已下載報名紀錄明細 Excel 檔', 'success');
     }
 
     function exportStatsExcel() {
