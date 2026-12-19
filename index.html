@@ -745,7 +745,7 @@
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const matched = md.records.filter(r => (r.phone || '').trim() === cleanPhone);
       if (!matched.length) { alertBox.classList.add('hidden'); return; }
-      if (justSubmittedPhone === cleanPhone && matched.length === 1) {
+      if (justSubmittedPhone === cleanPhone) {
         alertBox.classList.add('hidden');
         return;
       }
@@ -757,6 +757,7 @@
     function clearApplicantForm() {
       setApplicantFormData({});
       localStorage.removeItem(DRAFT_KEY);
+      updateDuplicatePhoneAlert('');
       renderRegisterView();
       updateFloatingBar();
     }
@@ -971,6 +972,8 @@
           } else {
             justSubmittedPhone = applicant.phone;
             showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
+            setApplicantFormData({});
+            localStorage.removeItem(DRAFT_KEY);
             const dupBox = document.getElementById('duplicate-phone-alert');
             if (dupBox) dupBox.classList.add('hidden');
           }
