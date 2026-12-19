@@ -220,7 +220,7 @@
       <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-2xs border border-slate-200/80 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 id="overview-title" class="text-base sm:text-lg font-bold text-slate-800">2027菩薩寺平安臘八粥行者登記查詢</h2>
+            <h2 id="overview-title" class="text-base sm:text-lg font-bold text-slate-800">2027菩薩寺平安臘八粥行者報名總表</h2>
             <p class="text-xs text-slate-500 mt-0.5">可依日期、時段或姓名／手機搜尋，並切換列表或月曆矩陣檢視已報名行者。</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -521,7 +521,6 @@
     let overviewViewMode = 'list';
     let registerLayoutMode = window.innerWidth < 640 ? 'list' : 'calendar';
     let onlyOpenShiftsFilter = false;
-    let congeeReportScope = 'month';
     let pendingModalAction = null;
     let pendingCheckOutRecordId = null;
     let gasWebhookUrl = '';
@@ -681,17 +680,6 @@
       alertBox.classList.remove('hidden');
     }
 
-    function loadSavedDraftToForm(silent = false) {
-      try {
-        const raw = localStorage.getItem(DRAFT_KEY);
-        if (!raw) { if (!silent) showToast('尚無儲存的草稿資料', 'error'); return; }
-        setApplicantFormData(JSON.parse(raw));
-        if (!silent) showToast('已帶入上次填寫的聯絡資料', 'success');
-      } catch (e) { if (!silent) showToast('讀取草稿失敗', 'error'); }
-      renderRegisterView();
-      updateFloatingBar();
-    }
-
     function clearApplicantForm() {
       setApplicantFormData({});
       localStorage.removeItem(DRAFT_KEY);
@@ -712,33 +700,56 @@
       return base;
     }
 
-    function fetchCloudDataViaJsonp(url, timeoutMs = 8000) {
+    function validateGasUrl(url) {
+      if (!url) return '尚未填寫 Google Apps Script 網址';
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/i.test(url)) {
+        return '網址格式需為 https://script.google.com/macros/s/.../exec（不可使用 /dev 或其他網域）';
+      }
+      return '';
+    }
+
+    function fetchCloudDataViaJsonp(url, timeoutMs = 8500) {
       return new Promise((resolve, reject) => {
         const cb = '__laha2027Cb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
         const s = document.createElement('script');
         let done = false;
-        const cleanup = () => { if (done) return; done = true; clearTimeout(timer); try { delete window[cb]; } catch (e) { window[cb] = undefined; } if (s.parentNode) s.parentNode.removeChild(s); };
-        const timer = setTimeout(() => { cleanup(); reject(new Error('JSONP 連線逾時')); }, timeoutMs);
+        const cleanup = () => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+          if (s.parentNode) s.parentNode.removeChild(s);
+        };
+        const timer = setTimeout(() => { cleanup(); reject(new Error('JSONP 連線逾時（請確認 GAS 部署權限為「所有人」且已建立新版本）')); }, timeoutMs);
         window[cb] = d => { cleanup(); resolve(d); };
-        s.onerror = () => { cleanup(); reject(new Error('JSONP 載入受阻')); };
+        s.onerror = () => { cleanup(); reject(new Error('JSONP 載入受阻（可能未設為「所有人」、非 /exec 網址，或瀏覽器／外掛阻擋）')); };
         s.src = `${url}${url.includes('?') ? '&' : '?'}callback=${encodeURIComponent(cb)}&t=${Date.now()}`;
         document.body.appendChild(s);
       });
     }
 
-    async function readCloudPayload() {
+    async function readCloudPayload(targetUrl = gasWebhookUrl) {
+      const formatErr = validateGasUrl(targetUrl);
+      if (formatErr) throw new Error(formatErr);
       try {
-        const res = await fetch(`${gasWebhookUrl}?t=${Date.now()}`, { method: 'GET', mode: 'cors', cache: 'no-store' });
+        const res = await fetch(`${targetUrl}?t=${Date.now()}`, {
+          method: 'GET',
+          mode: 'cors',
+          redirect: 'follow',
+          cache: 'no-store'
+        });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.json();
-      } catch (e) { return await fetchCloudDataViaJsonp(gasWebhookUrl); }
+      } catch (e) {
+        return await fetchCloudDataViaJsonp(targetUrl);
+      }
     }
 
     async function syncFromCloudNow(showFeedback = true) {
       if (!gasWebhookUrl) { if (showFeedback) showToast('尚未設定 Google Apps Script 網址。', 'error'); return null; }
       updateCloudStatusUI('syncing', '同步中...');
       try {
-        const data = await readCloudPayload();
+        const data = await readCloudPayload(gasWebhookUrl);
         cloudBlockedReason = '';
         if (data && data.state && typeof data.state === 'object') {
           const remoteTs = Number(data.updatedAt || data.state.lastUpdatedAt || 0);
@@ -758,6 +769,7 @@
         updateCloudStatusUI('synced', '雲端已同步');
         return data;
       } catch (err) {
+        isApplyingRemoteState = false;
         cloudBlockedReason = err && err.message ? err.message : '雲端連線受限';
         updateCloudStatusUI('error', '雲端受限');
         if (showFeedback) showToast('雲端連線受限，已保留本機資料。', 'error');
@@ -767,11 +779,25 @@
 
     async function pushStateToCloud(showFeedback = false, forceOverwrite = false) {
       if (!gasWebhookUrl || isApplyingRemoteState) return false;
+      const formatErr = validateGasUrl(gasWebhookUrl);
+      if (formatErr) {
+        cloudBlockedReason = formatErr;
+        updateCloudStatusUI('error', '網址格式錯誤');
+        if (showFeedback) showToast(formatErr, 'error');
+        return false;
+      }
       updateCloudStatusUI('syncing', '寫入中...');
       const formBody = new URLSearchParams();
       formBody.append('payload', JSON.stringify({ updatedAt: Number(appState.lastUpdatedAt || Date.now()), forceOverwrite: Boolean(forceOverwrite), state: appState }));
       try {
-        await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: formBody.toString() });
+        await fetch(gasWebhookUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: formBody.toString()
+        });
+        cloudBlockedReason = '';
         updateCloudStatusUI('synced', '雲端已送出');
         if (showFeedback) showToast('已送出至 Google 雲端硬碟！', 'success');
         return true;
@@ -796,18 +822,30 @@
     }
 
     function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? '雲端同步運作中' : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
-    function saveCloudConfig() { if (!isAdminAuthenticated) return; const val = (document.getElementById('gas-webhook-url').value || '').trim(); gasWebhookUrl = val; localStorage.setItem(CLOUD_CONFIG_KEY, val); updateCloudStatusUI(); startCloudPolling(); showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success'); }
+    function saveCloudConfig() { if (!isAdminAuthenticated) return; const val = (document.getElementById('gas-webhook-url').value || '').trim(); gasWebhookUrl = val; localStorage.setItem(CLOUD_CONFIG_KEY, val); cloudBlockedReason = val ? validateGasUrl(val) : ''; updateCloudStatusUI(); startCloudPolling(); showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success'); }
     async function testAndPushCloud() { if (!isAdminAuthenticated) return; saveCloudConfig(); if (!gasWebhookUrl) return; appState.lastUpdatedAt = Date.now(); saveState(false); await pushStateToCloud(true, true); }
     function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = `${window.location.href.split('?')[0]}?gas=${encodeURIComponent(url)}`; const ta = document.createElement('textarea'); ta.value = shareUrl; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); showToast('已複製含雲端參數的行者分享連結！', 'success'); }
 
     async function diagnoseCloudConnection() {
-      const box = document.getElementById('cloud-diag-box'), target = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim();
-      box.classList.remove('hidden'); box.textContent = `目標網址：${target || '（未填寫）'}\n正在測試連線...`;
+      const box = document.getElementById('cloud-diag-box');
+      const target = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim();
+      box.classList.remove('hidden');
+      box.textContent = `目標網址：${target || '（未填寫）'}\n正在測試連線...`;
       if (!target) return;
-      const prev = gasWebhookUrl; gasWebhookUrl = target;
-      try { const res = await readCloudPayload(); box.textContent = `連線成功！雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}`; showToast('雲端連線診斷成功！', 'success'); }
-      catch (e) { box.textContent = `連線受限：${e.message || '請確認 /exec 網址與權限設定'}`; showToast('雲端連線受限。', 'error'); }
-      finally { gasWebhookUrl = prev; }
+      try {
+        const res = await readCloudPayload(target);
+        box.textContent = `連線成功！\n雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}`;
+        showToast('雲端連線診斷成功！', 'success');
+      } catch (e) {
+        box.textContent = [
+          `連線受限：${e.message || '請確認 /exec 網址與權限設定'}`,
+          '檢查清單：',
+          '1. 網址必須以 /exec 結尾（不可為 /dev）',
+          '2. GAS 部署「誰可以存取」必須為「所有人」',
+          '3. 修改 GAS 程式後需建立「新版本」重新部署'
+        ].join('\n');
+        showToast('雲端連線受限。', 'error');
+      }
     }
 
     async function submitRegistration() {
@@ -1207,35 +1245,11 @@
       }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">無紀錄</td></tr>`;
     }
 
-    function setCongeeReportScope(scope) { congeeReportScope = scope; ['day', 'month', 'year'].forEach(k => { document.getElementById(`congee-scope-${k}`).className = k === scope ? 'px-3 py-1 rounded-lg text-xs font-bold bg-white text-amber-800 shadow-2xs' : 'px-3 py-1 rounded-lg text-xs font-bold text-slate-600'; }); renderCongeeReport(); }
-    function getFilteredCongeeRows() {
-      const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
-      const targetDate = document.getElementById('congee-report-date').value || formatTodayDateKey(), [y, m] = targetDate.split('-');
-      return md.records.filter(r => {
-        if (!r.congeeReported) return false;
-        const dateKey = shiftMap[r.shiftId]?.dateKey || '';
-        if (congeeReportScope === 'day') return dateKey === targetDate;
-        if (congeeReportScope === 'month') return dateKey.startsWith(`${y}-${m}`);
-        return dateKey.startsWith(`${y}-`);
-      }).map(r => ({ dateKey: shiftMap[r.shiftId]?.dateKey || '', label: shiftMap[r.shiftId]?.label || r.shiftId, bowls: Number(r.congeeBowls || 0), volunteer: r.volunteer }));
-    }
-    function renderCongeeReport() {
-      const rows = getFilteredCongeeRows();
-      document.getElementById('congee-total-bowls').textContent = rows.reduce((sum, x) => sum + x.bowls, 0);
-      document.getElementById('congee-total-reports').textContent = rows.length;
-      document.getElementById('admin-congee-body').innerHTML = rows.map(r => `<tr><td class="py-2.5 px-4 text-xs">${r.dateKey}</td><td class="py-2.5 px-4 text-xs font-semibold">${escapeHtml(r.label)}</td><td class="py-2.5 px-4 text-center font-bold">${r.bowls}</td><td class="py-2.5 px-4 text-xs">${escapeHtml(r.volunteer)}</td></tr>`).join('') || `<tr><td colspan="4" class="py-6 text-center text-slate-400">此區間尚無結緣份數回報</td></tr>`;
-    }
-
     function downloadExcelTable(filename, headers, rows, totalsRow) {
       const esc = v => `<td>${escapeHtml(String(v ?? ''))}</td>`;
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(esc).join('')}</tr>`).join('')}${totalsRow ? `<tr>${totalsRow.map(esc).join('')}</tr>` : ''}</tbody></table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8;' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; a.click();
-    }
-
-    function exportCongeeReportExcel() {
-      const rows = getFilteredCongeeRows(), total = rows.reduce((s, x) => s + x.bowls, 0);
-      downloadExcelTable(`臘八粥結緣份數統計_${document.getElementById('congee-report-date').value || formatTodayDateKey()}.xls`, ['日期', '時段', '結緣份數', '填報行者'], rows.map(r => [r.dateKey, r.label, r.bowls, r.volunteer]), ['合計', '', total, '']);
     }
 
     function exportStatsExcel() {
@@ -1252,29 +1266,6 @@
         csv += cols.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',') + '\n';
       });
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '菩薩寺臘八行者報名與出勤_2027-01.csv'; a.click();
-    }
-
-    function downloadMonthlySchedulePng() {
-      const md = getCurrentMonthData(), canvas = document.createElement('canvas'); canvas.width = 2400; canvas.height = 1500; const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#faf7f2'; ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#1e293b'; ctx.font = 'bold 44px "Noto Sans TC", sans-serif'; ctx.fillText('菩薩寺平安臘八粥行者護持班表（2027/1/7～1/17）', 60, 84);
-      const byDate = new Map(); md.shifts.forEach(s => { if (!byDate.has(s.dateKey)) byDate.set(s.dateKey, []); byDate.get(s.dateKey).push(s); });
-      const keys = Array.from(byDate.keys()).sort();
-      const cols = 4, gap = 18, colW = (canvas.width - 120 - (cols - 1) * gap) / cols, rowH = 380;
-      keys.forEach((key, idx) => {
-        const r = Math.floor(idx / cols), c = idx % cols, x = 60 + c * (colW + gap), y = 140 + r * (rowH + gap);
-        const list = byDate.get(key) || [];
-        ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, colW, rowH); ctx.strokeStyle = '#d6d3d1'; ctx.lineWidth = 2; ctx.strokeRect(x, y, colW, rowH);
-        ctx.fillStyle = '#92400e'; ctx.font = 'bold 26px "Noto Sans TC", sans-serif'; ctx.fillText(list[0]?.datePrefix || key, x + 16, y + 40);
-        let cy = y + 80;
-        list.forEach(s => {
-          const recs = md.records.filter(rec => rec.shiftId === s.id);
-          ctx.fillStyle = '#1e293b'; ctx.font = 'bold 20px "Noto Sans TC", sans-serif'; ctx.fillText(`${s.slotWindow} (${recs.length}/${s.needed})`, x + 16, cy);
-          ctx.fillStyle = '#475569'; ctx.font = '17px "Noto Sans TC", sans-serif'; ctx.fillText(recs.map(rec => rec.volunteer).join('、') || '待報名', x + 16, cy + 26);
-          cy += 82;
-        });
-      });
-      const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = '菩薩寺臘八粥班表_2027-01.png'; a.click(); showToast('已下載高畫質當月班表 PNG！', 'success');
     }
 
     function toggleShiftSelection(id) {
