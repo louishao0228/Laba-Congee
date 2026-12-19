@@ -55,14 +55,9 @@
 
     <div class="max-w-5xl mx-auto px-3.5 sm:px-4 py-2.5 sm:py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
       <div class="flex items-center justify-between md:justify-start gap-2.5 sm:gap-3 min-w-0">
-        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
-          <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-amber-700 text-white flex items-center justify-center font-bold text-sm sm:text-base shadow-xs shrink-0">
-            粥
-          </div>
-          <div class="min-w-0">
-            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">菩薩寺平安臘八粥行者報名系統</h1>
-            <p class="text-[11px] sm:text-xs text-slate-500 truncate">登記日期：2027/1/7～2027/1/17</p>
-          </div>
+        <div class="min-w-0">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight truncate">菩薩寺平安臘八粥行者報名系統</h1>
+          <p class="text-[11px] sm:text-xs text-slate-500 truncate">登記日期：2027/1/7～2027/1/17</p>
         </div>
 
         <button
@@ -103,7 +98,7 @@
     <!-- 貼心提醒橫幅 -->
     <section id="resident-notice-banner" class="bg-amber-50 border border-amber-200 rounded-2xl p-3.5 sm:p-5 shadow-2xs">
       <div class="flex items-start gap-3 min-w-0">
-        <div class="w-8 h-8 rounded-xl bg-amber-700 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5">告</div>
+        <div class="px-2.5 h-8 rounded-xl bg-amber-700 text-white flex items-center justify-center font-bold text-xs shrink-0 mt-0.5 whitespace-nowrap">常住公告</div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-sm font-bold text-amber-950">貼心提醒</h2>
@@ -750,7 +745,6 @@
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const matched = md.records.filter(r => (r.phone || '').trim() === cleanPhone);
       if (!matched.length) { alertBox.classList.add('hidden'); return; }
-      // 剛完成首次報名的當下，不跳出重複登記提醒，只顯示已完成報名
       if (justSubmittedPhone === cleanPhone && matched.length === 1) {
         alertBox.classList.add('hidden');
         return;
