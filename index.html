@@ -176,7 +176,6 @@
               <option value="否">否</option>
             </select>
           </div>
-          <!-- 參與過時顯示的必選複選組別 -->
           <div id="participated-roles-box" class="hidden rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 space-y-2.5">
             <div class="text-xs font-bold text-amber-950">曾參與的組別（可重複勾選） <span class="text-rose-500">*</span></div>
             <div class="flex flex-wrap gap-3 text-sm text-slate-800">
@@ -237,7 +236,6 @@
           <span id="attendance-count-badge" class="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full self-start sm:self-auto">共 0 位行者</span>
         </div>
 
-        <!-- 報到台裝置鎖定提示 -->
         <div id="station-lock-banner" class="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <div class="font-bold">簽到／簽退功能僅供本寺設備使用</div>
@@ -261,10 +259,7 @@
           </div>
         </div>
 
-        <!-- 姓名快速點選列 -->
         <div id="attendance-name-chips" class="flex flex-nowrap items-center gap-1.5 overflow-x-auto no-scrollbar pb-1"></div>
-
-        <!-- 簡潔行者出勤卡片牆 -->
         <div id="attendance-cards-container" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
       </div>
     </section>
@@ -285,7 +280,6 @@
           </div>
         </div>
 
-        <!-- 搜尋與篩選列 -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label for="overview-date-filter" class="block text-xs font-bold text-slate-700 mb-1">日期篩選</label>
@@ -332,9 +326,10 @@
     <!-- 分頁 4：管理員後台 -->
     <section id="view-admin" class="hidden space-y-5">
       <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2.5 flex-wrap">
           <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
           <span class="text-sm font-bold text-amber-950">管理員已驗證登入</span>
+          <span id="pending-queue-badge" class="hidden text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-800 text-white"></span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button type="button" onclick="openChangePasswordModal()" class="px-3.5 py-1.5 rounded-xl bg-white hover:bg-slate-50 border border-amber-200 text-amber-900 text-xs font-bold transition">修改密碼</button>
@@ -342,17 +337,26 @@
         </div>
       </div>
 
-      <!-- 報到台裝置鎖定設定 -->
-      <div class="bg-white rounded-2xl p-5 shadow-2xs border border-amber-200/90 space-y-3">
+      <!-- 報到台裝置鎖定與現場簽到碼設定 -->
+      <div class="bg-white rounded-2xl p-5 shadow-2xs border border-amber-200/90 space-y-3.5">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 class="text-base font-bold text-slate-800">報到台裝置鎖定（Station Mode）</h2>
-            <p class="text-xs text-slate-500 mt-0.5">啟用後，此裝置將被授權執行「行者出勤記錄」的簽到與簽退；一般行者手機未啟用時會自動鎖定簽到／簽退。</p>
+            <h2 class="text-base font-bold text-slate-800">報到台裝置鎖定與現場簽到碼（Station Mode）</h2>
+            <p class="text-xs text-slate-500 mt-0.5">啟用後，此裝置將被授權執行「行者出勤記錄」的簽到與簽退；若設定現場簽到碼，簽到／簽退時需輸入正確 PIN 碼。</p>
           </div>
           <label class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50/70 cursor-pointer select-none shrink-0">
             <input id="station-mode-toggle" type="checkbox" onchange="toggleStationDeviceLock(this.checked)" class="w-4 h-4 accent-amber-700 rounded" />
             <span id="station-mode-toggle-label" class="text-xs font-bold text-amber-950">此裝置未鎖定為報到台</span>
           </label>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div class="sm:col-span-2">
+            <label for="station-pin-input" class="block text-xs font-bold text-slate-700 mb-1">現場簽到碼（留空代表不啟用，建議 4～6 位數）</label>
+            <input id="station-pin-input" type="text" maxlength="10" placeholder="例如：8429" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <button type="button" onclick="saveStationPinCode()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition touch-btn">
+            儲存簽到碼
+          </button>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 rounded-xl px-3.5 py-2.5 border border-slate-200/80">
           <span>裝置識別碼：<strong id="station-device-id" class="text-slate-900 font-mono"></strong></span>
@@ -367,7 +371,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-bold text-slate-800">Google 雲端硬碟連結與多人同步</h2>
-            <p class="text-xs text-slate-500">支援自動輪詢、衝突合併、連線診斷與含雲端參數的分享連結。</p>
+            <p class="text-xs text-slate-500">支援刪除墓碑（Tombstone）、紀錄級別合併、欄位級別時間戳與離線重試佇列。</p>
           </div>
           <span id="admin-cloud-status" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600 self-start sm:self-auto">未設定雲端網址</span>
         </div>
@@ -382,6 +386,7 @@
           <button type="button" onclick="saveCloudConfig()" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition">儲存雲端連結</button>
           <button type="button" onclick="testAndPushCloud()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition">立即上傳至雲端</button>
           <button type="button" onclick="syncFromCloudNow(true)" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">拉取最新資料</button>
+          <button type="button" onclick="flushPendingCloudQueue(true)" class="px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 font-bold text-xs transition">重試待同步佇列</button>
           <button type="button" onclick="diagnoseCloudConnection()" class="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 font-bold text-xs transition">連線診斷</button>
           <button type="button" onclick="copyShareLinkWithGas()" class="px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 font-bold text-xs transition">產生行者分享連結</button>
         </div>
@@ -527,6 +532,10 @@
         <div><span class="text-slate-500">手機號碼：</span><strong id="checkin-modal-phone" class="text-slate-900"></strong></div>
       </div>
       <div class="space-y-2.5 text-sm">
+        <div id="checkin-pin-wrap" class="hidden">
+          <label for="checkin-pin-input" class="block text-xs font-bold text-amber-950 mb-1">現場簽到碼 <span class="text-rose-500">*</span></label>
+          <input id="checkin-pin-input" type="text" inputmode="numeric" placeholder="請輸入報到台現場簽到碼" class="w-full px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
         <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
           <input id="checkin-uniform-checkbox" type="checkbox" class="w-4 h-4 accent-amber-700 rounded" />
           <span class="font-semibold text-slate-800">領取行者服裝（含頭巾）</span>
@@ -559,6 +568,10 @@
         <div><span class="text-slate-500">手機號碼：</span><strong id="checkout-modal-phone" class="text-slate-900"></strong></div>
       </div>
       <div class="space-y-2.5 text-sm">
+        <div id="checkout-pin-wrap" class="hidden">
+          <label for="checkout-pin-input" class="block text-xs font-bold text-amber-950 mb-1">現場簽到碼 <span class="text-rose-500">*</span></label>
+          <input id="checkout-pin-input" type="text" inputmode="numeric" placeholder="請輸入報到台現場簽到碼" class="w-full px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50/40 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
         <label class="flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-50">
           <input id="checkout-return-uniform-checkbox" type="checkbox" class="w-4 h-4 accent-amber-600 rounded" />
           <span class="font-semibold text-slate-800">歸還行者服裝（含頭巾）</span>
@@ -640,6 +653,7 @@
     const STORAGE_KEY = 'bodhi_laha_2027_v3';
     const DRAFT_KEY = 'bodhi_laha_2027_draft_v3';
     const CLOUD_CONFIG_KEY = 'bodhi_laha_2027_gas_url_v1';
+    const PENDING_QUEUE_KEY = 'bodhi_laha_2027_pending_queue_v1';
     const STATION_LOCK_KEY = 'bodhi_laha_2027_station_locked_v1';
     const STATION_DEVICE_ID_KEY = 'bodhi_laha_2027_station_device_id_v1';
     const DEFAULT_ADMIN_PASS = '1080';
@@ -669,6 +683,67 @@
     let stationDeviceId = '';
     let isStationDeviceLocked = false;
     let toastTimer = null;
+    let pendingSyncQueue = [];
+    let isSubmittingRegistration = false;
+    let isFlushingQueue = false;
+
+    function getCurrentOperatorRole() {
+      return isAdminAuthenticated ? 'ADMIN' : (isStationDeviceLocked ? 'STATION' : 'GUEST');
+    }
+
+    function getStationPinCode() {
+      return String((appState && appState.stationPinCode) || '').trim();
+    }
+
+    function saveStationPinCode() {
+      if (!isAdminAuthenticated) return;
+      const pin = (document.getElementById('station-pin-input')?.value || '').trim();
+      appState.stationPinCode = pin;
+      appState.stationPinUpdatedTs = Date.now();
+      saveState();
+      showToast(pin ? `已更新現場簽到碼（${pin}）` : '已停用現場簽到碼', 'success');
+    }
+
+    function loadPendingQueue() {
+      try {
+        const raw = localStorage.getItem(PENDING_QUEUE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        pendingSyncQueue = Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        pendingSyncQueue = [];
+      }
+    }
+
+    function savePendingQueue() {
+      try {
+        localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue.slice(-25)));
+      } catch (e) {}
+      updatePendingQueueBadge();
+    }
+
+    function enqueuePendingSnapshot(forceOverwrite = false) {
+      const ts = Number(appState.lastUpdatedAt || Date.now());
+      const snapshot = JSON.parse(JSON.stringify(appState));
+      pendingSyncQueue.push({
+        id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        updatedAt: ts,
+        forceOverwrite: Boolean(forceOverwrite),
+        state: snapshot,
+        attempts: 0
+      });
+      savePendingQueue();
+    }
+
+    function updatePendingQueueBadge() {
+      const badge = document.getElementById('pending-queue-badge');
+      if (!badge) return;
+      if (pendingSyncQueue.length > 0) {
+        badge.textContent = `待同步 ${pendingSyncQueue.length} 筆`;
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
 
     function getOrCreateStationDeviceId() {
       try {
@@ -705,6 +780,10 @@
       pendingCheckInRecordId = primary.rec.id;
       pendingCheckInRecordIds = targets.map(t => t.rec.id);
 
+      const pinRequired = Boolean(getStationPinCode()) && !isAdminAuthenticated;
+      document.getElementById('checkin-pin-wrap').classList.toggle('hidden', !pinRequired);
+      document.getElementById('checkin-pin-input').value = '';
+
       const isBatch = targets.length > 1;
       document.getElementById('checkin-modal-subtitle').textContent = isBatch
         ? `全時段合併報到（共 ${targets.length} 個時段：${targets.map(t => t.shift.slotWindow).join('、')}）`
@@ -730,6 +809,16 @@
     function confirmCheckInWithDetails() {
       const targetIds = pendingCheckInRecordIds.length ? pendingCheckInRecordIds : (pendingCheckInRecordId ? [pendingCheckInRecordId] : []);
       if (!canOperateAttendanceStation() || !targetIds.length) return;
+
+      const requiredPin = getStationPinCode();
+      if (requiredPin && !isAdminAuthenticated) {
+        const enteredPin = (document.getElementById('checkin-pin-input')?.value || '').trim();
+        if (enteredPin !== requiredPin) {
+          showToast('現場簽到碼錯誤，請向報到台執事確認。', 'error');
+          return;
+        }
+      }
+
       const md = getCurrentMonthData();
       const targets = targetIds
         .map(id => {
@@ -746,6 +835,8 @@
       }
 
       const nowTime = formatNowTimeOnly();
+      const nowTs = Date.now();
+      const opRole = getCurrentOperatorRole();
       const pickedUniform = Boolean(document.getElementById('checkin-uniform-checkbox').checked);
       const lunchVisible = !document.getElementById('checkin-lunch-row').classList.contains('hidden');
       const wantLunch = lunchVisible ? Boolean(document.getElementById('checkin-lunch-checkbox').checked) : false;
@@ -755,11 +846,13 @@
         if (!rec.checkInTime) {
           rec.checkInTime = nowTime;
           rec.checkInStationId = stationDeviceId;
+          rec.checkInRole = opRole;
         }
         rec.attendance = 'PRESENT';
         rec.uniformPickedUp = pickedUniform;
         rec.lunchMeal = isMorningOrFullShift(shift, md) ? wantLunch : false;
         rec.note = noteVal;
+        rec.updatedAt = nowTs;
       });
 
       const volunteerName = targets[0].rec.volunteer;
@@ -791,6 +884,10 @@
       pendingCheckOutRecordId = primary.rec.id;
       pendingCheckOutRecordIds = targets.map(t => t.rec.id);
 
+      const pinRequired = Boolean(getStationPinCode()) && !isAdminAuthenticated;
+      document.getElementById('checkout-pin-wrap').classList.toggle('hidden', !pinRequired);
+      document.getElementById('checkout-pin-input').value = '';
+
       const isBatch = targets.length > 1;
       document.getElementById('checkout-modal-subtitle').textContent = isBatch
         ? `全時段合併簽退（共 ${targets.length} 個時段：${targets.map(t => t.shift.slotWindow).join('、')}）`
@@ -813,6 +910,16 @@
     function confirmCheckOutWithStats() {
       const targetIds = pendingCheckOutRecordIds.length ? pendingCheckOutRecordIds : (pendingCheckOutRecordId ? [pendingCheckOutRecordId] : []);
       if (!canOperateAttendanceStation() || !targetIds.length) return;
+
+      const requiredPin = getStationPinCode();
+      if (requiredPin && !isAdminAuthenticated) {
+        const enteredPin = (document.getElementById('checkout-pin-input')?.value || '').trim();
+        if (enteredPin !== requiredPin) {
+          showToast('現場簽到碼錯誤，請向報到台執事確認。', 'error');
+          return;
+        }
+      }
+
       const md = getCurrentMonthData();
       const targets = targetIds
         .map(id => {
@@ -827,6 +934,8 @@
       }
 
       const nowTime = formatNowTimeOnly();
+      const nowTs = Date.now();
+      const opRole = getCurrentOperatorRole();
       const returnedUniform = Boolean(document.getElementById('checkout-return-uniform-checkbox').checked);
       const noteVal = (document.getElementById('checkout-handover-note').value || '').trim();
 
@@ -834,11 +943,13 @@
         if (!rec.checkOutTime) {
           rec.checkOutTime = nowTime;
           rec.checkOutStationId = stationDeviceId;
+          rec.checkOutRole = opRole;
         }
         rec.attendance = 'PRESENT';
         rec.approvedHours = shift.hours;
         rec.uniformReturned = returnedUniform;
         rec.note = noteVal;
+        rec.updatedAt = nowTs;
       });
 
       const volunteerName = targets[0].rec.volunteer;
@@ -859,6 +970,7 @@
       const toggle = document.getElementById('station-mode-toggle');
       const toggleLabel = document.getElementById('station-mode-toggle-label');
       const idEl = document.getElementById('station-device-id');
+      const pinInput = document.getElementById('station-pin-input');
 
       if (pill) {
         pill.classList.toggle('hidden', !isStationDeviceLocked);
@@ -872,6 +984,9 @@
         toggleLabel.textContent = isStationDeviceLocked ? '已鎖定為報到台裝置' : '此裝置未鎖定為報到台';
       }
       if (idEl) idEl.textContent = stationDeviceId || getOrCreateStationDeviceId();
+      if (pinInput && document.activeElement !== pinInput && appState) {
+        pinInput.value = getStationPinCode();
+      }
     }
 
     function toggleStationDeviceLock(locked) {
@@ -978,6 +1093,7 @@
             label: `${datePrefix} ${sl.time}`,
             hours: sl.hours,
             needed: sl.needed,
+            neededUpdatedAt: 0,
             isHoliday: sp.isHoliday
           });
         });
@@ -987,6 +1103,7 @@
 
     function initApp() {
       stationDeviceId = getOrCreateStationDeviceId();
+      loadPendingQueue();
       const params = new URLSearchParams(window.location.search);
       const urlGas = (params.get('gas') || '').trim();
       const savedGas = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
@@ -1012,36 +1129,72 @@
       renderAll();
 
       if (gasWebhookUrl) {
-        syncFromCloudNow(false);
+        flushPendingCloudQueue(false).then(() => syncFromCloudNow(false));
         startCloudPolling();
       }
-      window.addEventListener('focus', () => { if (gasWebhookUrl && document.visibilityState === 'visible') syncFromCloudNow(false); });
+      window.addEventListener('online', () => { if (gasWebhookUrl) flushPendingCloudQueue(true); });
+      window.addEventListener('focus', () => { if (gasWebhookUrl && document.visibilityState === 'visible') { flushPendingCloudQueue(false); syncFromCloudNow(false); } });
       document.addEventListener('visibilitychange', () => { if (gasWebhookUrl && document.visibilityState === 'visible') syncFromCloudNow(false); });
+      document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        closeCheckinFormModal();
+        closeCheckoutStatsModal();
+        closeAuthModal();
+        closeModal();
+        closeEditRecordShiftModal();
+      });
     }
 
     function normalizeIncomingState(parsed, remoteTs) {
       const monthsData = parsed && parsed.monthsData && typeof parsed.monthsData === 'object' ? parsed.monthsData : {};
       const defaultShifts = buildLaha2027Shifts();
-      if (!monthsData['2027-01']) {
-        monthsData['2027-01'] = { year: 2027, month: 1, shifts: defaultShifts, records: [] };
-      } else {
-        const incomingShifts = Array.isArray(monthsData['2027-01'].shifts) ? monthsData['2027-01'].shifts : [];
-        const incomingMap = Object.fromEntries(incomingShifts.map(s => [s && s.id, s]));
-        monthsData['2027-01'].shifts = defaultShifts.map(ds => {
-          const prev = incomingMap[ds.id];
-          const customNeeded = prev && Number.isFinite(Number(prev.needed)) ? Math.max(0, Math.round(Number(prev.needed))) : ds.needed;
-          return { ...ds, needed: customNeeded };
+      const monthObj = monthsData['2027-01'] || {};
+      const incomingShifts = Array.isArray(monthObj.shifts) ? monthObj.shifts : [];
+      const incomingMap = Object.fromEntries(incomingShifts.map(s => [s && s.id, s]));
+
+      const shifts = defaultShifts.map(ds => {
+        const prev = incomingMap[ds.id];
+        const customNeeded = prev && Number.isFinite(Number(prev.needed)) ? Math.max(0, Math.round(Number(prev.needed))) : ds.needed;
+        return {
+          ...ds,
+          needed: customNeeded,
+          neededUpdatedAt: Number(prev && prev.neededUpdatedAt ? prev.neededUpdatedAt : 0)
+        };
+      });
+
+      const records = (Array.isArray(monthObj.records) ? monthObj.records : []).map(r => ({
+        ...r,
+        updatedAt: Number(r && r.updatedAt ? r.updatedAt : 0)
+      }));
+
+      const deletedRecords = {};
+      const rawTombstones = (parsed && parsed.deletedRecords) || monthObj.deletedRecords || {};
+      if (rawTombstones && typeof rawTombstones === 'object') {
+        Object.keys(rawTombstones).forEach(id => {
+          const ts = Number(rawTombstones[id] || 0);
+          if (id && ts > 0) deletedRecords[id] = ts;
         });
-        if (!Array.isArray(monthsData['2027-01'].records)) monthsData['2027-01'].records = [];
       }
+
       return {
         activeMonth: '2027-01',
         adminPassword: (parsed && parsed.adminPassword) || DEFAULT_ADMIN_PASS,
+        stationPinCode: typeof (parsed && parsed.stationPinCode) === 'string' ? parsed.stationPinCode.trim() : '',
+        stationPinUpdatedTs: Number((parsed && parsed.stationPinUpdatedTs) || 0),
         residentNotice: typeof (parsed && parsed.residentNotice) === 'string' && parsed.residentNotice.trim()
           ? parsed.residentNotice
           : DEFAULT_RESIDENT_NOTICE,
         residentNoticeUpdatedAt: (parsed && parsed.residentNoticeUpdatedAt) || '',
-        monthsData,
+        residentNoticeUpdatedTs: Number((parsed && parsed.residentNoticeUpdatedTs) || 0),
+        deletedRecords,
+        monthsData: {
+          '2027-01': {
+            year: 2027,
+            month: 1,
+            shifts,
+            records
+          }
+        },
         lastUpdatedAt: Number(remoteTs || (parsed && parsed.lastUpdatedAt) || Date.now())
       };
     }
@@ -1058,8 +1211,12 @@
       appState = {
         activeMonth: '2027-01',
         adminPassword: DEFAULT_ADMIN_PASS,
+        stationPinCode: '',
+        stationPinUpdatedTs: 0,
         residentNotice: DEFAULT_RESIDENT_NOTICE,
         residentNoticeUpdatedAt: formatNowTimestamp(),
+        residentNoticeUpdatedTs: Date.now(),
+        deletedRecords: {},
         lastUpdatedAt: Date.now(),
         monthsData: { '2027-01': { year: 2027, month: 1, shifts: buildLaha2027Shifts(), records: [] } }
       };
@@ -1077,6 +1234,72 @@
     function isVolunteerBookedShift(md, shiftId, name, phone) {
       if (!name) return false;
       return md.records.some(r => r.shiftId === shiftId && r.volunteer === name && (!phone || r.phone === phone));
+    }
+
+    function recordDeletionTombstone(recordId, deletedAt = Date.now()) {
+      if (!recordId) return;
+      if (!appState.deletedRecords || typeof appState.deletedRecords !== 'object') {
+        appState.deletedRecords = {};
+      }
+      const prevTs = Number(appState.deletedRecords[recordId] || 0);
+      appState.deletedRecords[recordId] = Math.max(prevTs, Number(deletedAt || Date.now()));
+    }
+
+    function mergeTombstones(remoteTombstones, localTombstones) {
+      const merged = {};
+      const applyMap = src => {
+        if (!src || typeof src !== 'object') return;
+        Object.keys(src).forEach(id => {
+          const ts = Number(src[id] || 0);
+          if (!id || ts <= 0) return;
+          if (!merged[id] || ts > merged[id]) merged[id] = ts;
+        });
+      };
+      applyMap(remoteTombstones);
+      applyMap(localTombstones);
+      return merged;
+    }
+
+    function mergeShiftsFieldLevel(remoteShifts, localShifts) {
+      const defaults = buildLaha2027Shifts();
+      const rMap = Object.fromEntries((Array.isArray(remoteShifts) ? remoteShifts : []).map(s => [s && s.id, s]));
+      const lMap = Object.fromEntries((Array.isArray(localShifts) ? localShifts : []).map(s => [s && s.id, s]));
+      return defaults.map(ds => {
+        const r = rMap[ds.id] || ds;
+        const l = lMap[ds.id] || ds;
+        const rTs = Number(r.neededUpdatedAt || 0);
+        const lTs = Number(l.neededUpdatedAt || 0);
+        const useLocal = lTs > rTs;
+        const chosen = useLocal ? l : r;
+        return {
+          ...ds,
+          needed: Math.max(0, Math.round(Number(chosen.needed ?? ds.needed))),
+          neededUpdatedAt: Math.max(rTs, lTs)
+        };
+      });
+    }
+
+    function mergeMonthRecordsSafely(remoteRecords, localRecords, mergedTombstones = {}) {
+      const map = new Map();
+      const upsert = rec => {
+        if (!rec || !rec.id || !rec.shiftId || !rec.volunteer) return;
+        const recTs = Number(rec.updatedAt || 0);
+        const tombTs = Number(mergedTombstones[rec.id] || 0);
+        if (tombTs > 0 && tombTs >= recTs) return;
+        const existing = map.get(rec.id);
+        if (!existing) {
+          map.set(rec.id, { ...rec, updatedAt: recTs });
+          return;
+        }
+        const exTs = Number(existing.updatedAt || 0);
+        if (recTs >= exTs) {
+          map.set(rec.id, { ...existing, ...rec, updatedAt: recTs });
+        }
+      };
+
+      (Array.isArray(remoteRecords) ? remoteRecords : []).forEach(upsert);
+      (Array.isArray(localRecords) ? localRecords : []).forEach(upsert);
+      return Array.from(map.values());
     }
 
     function getApplicantFormData() {
@@ -1215,19 +1438,6 @@
       updateFloatingBar();
     }
 
-    function mergeMonthRecordsSafely(remoteRecords, localRecords) {
-      const base = Array.isArray(remoteRecords) ? remoteRecords.slice() : [];
-      const seenIds = new Set(base.map(r => r && r.id).filter(Boolean));
-      const seenPair = new Set(base.map(r => (r && r.shiftId && r.volunteer) ? `${r.shiftId}::${r.volunteer}::${r.phone || ''}` : '').filter(Boolean));
-      (Array.isArray(localRecords) ? localRecords : []).forEach(rec => {
-        if (!rec || !rec.id || !rec.shiftId || !rec.volunteer) return;
-        const pair = `${rec.shiftId}::${rec.volunteer}::${rec.phone || ''}`;
-        if (seenIds.has(rec.id) || seenPair.has(pair)) return;
-        base.push(rec); seenIds.add(rec.id); seenPair.add(pair);
-      });
-      return base;
-    }
-
     function validateGasUrl(url) {
       if (!url) return '尚未填寫 Google Apps Script 網址';
       if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/i.test(url)) {
@@ -1277,20 +1487,41 @@
         cloudBlockedReason = '';
         if (data && data.state && typeof data.state === 'object') {
           const remoteTs = Number(data.updatedAt || data.state.lastUpdatedAt || 0);
-          const localTs = Number(appState.lastUpdatedAt || 0);
-          if (remoteTs > localTs) {
-            isApplyingRemoteState = true;
-            const prevRecs = (appState.monthsData['2027-01'] && appState.monthsData['2027-01'].records) || [];
-            appState = normalizeIncomingState(data.state, remoteTs);
-            appState.monthsData['2027-01'].records = mergeMonthRecordsSafely(appState.monthsData['2027-01'].records, prevRecs);
-            selectedShiftIds.clear();
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-            renderAll();
-            isApplyingRemoteState = false;
-            if (showFeedback) showToast('已同步雲端最新報名紀錄。', 'success');
-          } else if (showFeedback) showToast('目前已是雲端最新版本。', 'success');
+          const remoteNorm = normalizeIncomingState(data.state, remoteTs);
+          const localMonth = getCurrentMonthData();
+
+          const mergedTombstones = mergeTombstones(remoteNorm.deletedRecords, appState.deletedRecords);
+          const mergedShifts = mergeShiftsFieldLevel(remoteNorm.monthsData['2027-01'].shifts, localMonth.shifts);
+          const mergedRecords = mergeMonthRecordsSafely(remoteNorm.monthsData['2027-01'].records, localMonth.records, mergedTombstones);
+
+          const useLocalNotice = Number(appState.residentNoticeUpdatedTs || 0) > Number(remoteNorm.residentNoticeUpdatedTs || 0);
+          const useLocalPin = Number(appState.stationPinUpdatedTs || 0) > Number(remoteNorm.stationPinUpdatedTs || 0);
+
+          isApplyingRemoteState = true;
+          appState = {
+            ...remoteNorm,
+            deletedRecords: mergedTombstones,
+            stationPinCode: useLocalPin ? appState.stationPinCode : remoteNorm.stationPinCode,
+            stationPinUpdatedTs: Math.max(Number(appState.stationPinUpdatedTs || 0), Number(remoteNorm.stationPinUpdatedTs || 0)),
+            residentNotice: useLocalNotice ? appState.residentNotice : remoteNorm.residentNotice,
+            residentNoticeUpdatedAt: useLocalNotice ? appState.residentNoticeUpdatedAt : remoteNorm.residentNoticeUpdatedAt,
+            residentNoticeUpdatedTs: Math.max(Number(appState.residentNoticeUpdatedTs || 0), Number(remoteNorm.residentNoticeUpdatedTs || 0)),
+            monthsData: {
+              '2027-01': {
+                year: 2027,
+                month: 1,
+                shifts: mergedShifts,
+                records: mergedRecords
+              }
+            },
+            lastUpdatedAt: Math.max(remoteTs, Number(appState.lastUpdatedAt || 0))
+          };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+          renderAll();
+          isApplyingRemoteState = false;
+          if (showFeedback) showToast('已合併雲端最新資料（含刪除墓碑與紀錄時間戳）。', 'success');
         }
-        updateCloudStatusUI('synced', '雲端已同步');
+        updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已同步');
         return data;
       } catch (err) {
         isApplyingRemoteState = false;
@@ -1306,32 +1537,80 @@
       const formatErr = validateGasUrl(gasWebhookUrl);
       if (formatErr) { cloudBlockedReason = formatErr; updateCloudStatusUI('error', '網址格式錯誤'); return false; }
       updateCloudStatusUI('syncing', '寫入中...');
+      const ts = Number(appState.lastUpdatedAt || Date.now());
       const formBody = new URLSearchParams();
-      formBody.append('payload', JSON.stringify({ updatedAt: Number(appState.lastUpdatedAt || Date.now()), forceOverwrite: Boolean(forceOverwrite), state: appState }));
+      formBody.append('payload', JSON.stringify({ updatedAt: ts, forceOverwrite: Boolean(forceOverwrite), state: appState }));
       try {
         await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: formBody.toString() });
-        cloudBlockedReason = ''; updateCloudStatusUI('synced', '雲端已送出');
+        cloudBlockedReason = '';
+        updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已送出');
         if (showFeedback) showToast('已送出至 Google 雲端硬碟！', 'success');
         return true;
       } catch (err) {
-        cloudBlockedReason = err && err.message ? err.message : '寫入受阻'; updateCloudStatusUI('error', '雲端受限');
+        enqueuePendingSnapshot(forceOverwrite);
+        cloudBlockedReason = err && err.message ? err.message : '寫入受阻';
+        updateCloudStatusUI('error', `待同步 ${pendingSyncQueue.length}`);
+        if (showFeedback) showToast('連線受阻，已加入待同步佇列。', 'error');
         return false;
       }
     }
 
-    function startCloudPolling() { stopCloudPolling(); if (!gasWebhookUrl) return; cloudPollTimer = setInterval(() => { if (document.visibilityState === 'visible') syncFromCloudNow(false); }, 6000); }
+    async function flushPendingCloudQueue(showFeedback = false) {
+      if (!gasWebhookUrl || !pendingSyncQueue.length) {
+        if (showFeedback) showToast('目前沒有待同步的佇列項目。', 'success');
+        return;
+      }
+      if (isFlushingQueue) return;
+      isFlushingQueue = true;
+      const batch = pendingSyncQueue.slice();
+      const remaining = [];
+      try {
+        for (const item of batch) {
+          const formBody = new URLSearchParams();
+          formBody.append('payload', JSON.stringify({
+            updatedAt: item.updatedAt,
+            forceOverwrite: Boolean(item.forceOverwrite),
+            state: item.state
+          }));
+          try {
+            await fetch(gasWebhookUrl, {
+              method: 'POST',
+              mode: 'no-cors',
+              redirect: 'follow',
+              headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+              body: formBody.toString()
+            });
+          } catch (e) {
+            item.attempts = Number(item.attempts || 0) + 1;
+            remaining.push(item);
+          }
+        }
+        pendingSyncQueue = remaining;
+        savePendingQueue();
+        updateCloudStatusUI();
+        if (showFeedback) {
+          showToast(remaining.length ? `仍有 ${remaining.length} 筆待同步` : '待同步佇列已全部送出', remaining.length ? 'error' : 'success');
+        }
+      } finally {
+        isFlushingQueue = false;
+      }
+    }
+
+    function startCloudPolling() { stopCloudPolling(); if (!gasWebhookUrl) return; cloudPollTimer = setInterval(() => { if (document.visibilityState === 'visible') { flushPendingCloudQueue(false); syncFromCloudNow(false); } }, 6000); }
     function stopCloudPolling() { if (cloudPollTimer) { clearInterval(cloudPollTimer); cloudPollTimer = null; } }
 
     function updateCloudStatusUI(state = null, label = null) {
       const dot = document.getElementById('cloud-sync-dot'), lbl = document.getElementById('cloud-sync-label'), adminBadge = document.getElementById('admin-cloud-status'), alertBox = document.getElementById('cloud-blocked-alert'), alertText = document.getElementById('cloud-blocked-reason-text');
-      if (!state) { state = gasWebhookUrl ? 'synced' : 'local'; label = gasWebhookUrl ? '雲端已連結' : '本機模式'; }
+      const queueSuffix = pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length}）` : '';
+      if (!state) { state = gasWebhookUrl ? 'synced' : 'local'; label = (gasWebhookUrl ? '雲端已連結' : '本機模式') + queueSuffix; }
       if (dot) dot.className = 'w-2 h-2 rounded-full ' + (state === 'synced' ? 'bg-emerald-500' : state === 'syncing' ? 'bg-amber-400 animate-pulse' : state === 'error' ? 'bg-rose-500' : 'bg-slate-400');
       if (lbl) lbl.textContent = label;
-      if (adminBadge) adminBadge.textContent = gasWebhookUrl ? label : '未設定雲端網址';
+      if (adminBadge) adminBadge.textContent = gasWebhookUrl ? (label + (label.includes('待同步') ? '' : queueSuffix)) : '未設定雲端網址';
       if (alertBox && alertText) { if (cloudBlockedReason) { alertBox.classList.remove('hidden'); alertText.textContent = cloudBlockedReason; } else alertBox.classList.add('hidden'); }
+      updatePendingQueueBadge();
     }
 
-    function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? '雲端同步運作中' : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
+    function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? `雲端同步運作中${pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length} 筆）` : ''}` : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
     function saveCloudConfig() { if (!isAdminAuthenticated) return; const val = (document.getElementById('gas-webhook-url').value || '').trim(); gasWebhookUrl = val; localStorage.setItem(CLOUD_CONFIG_KEY, val); cloudBlockedReason = val ? validateGasUrl(val) : ''; updateCloudStatusUI(); startCloudPolling(); showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success'); }
     async function testAndPushCloud() { if (!isAdminAuthenticated) return; saveCloudConfig(); if (!gasWebhookUrl) return; appState.lastUpdatedAt = Date.now(); saveState(false); await pushStateToCloud(true, true); }
     function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = `${window.location.href.split('?')[0]}?gas=${encodeURIComponent(url)}`; const ta = document.createElement('textarea'); ta.value = shareUrl; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); showToast('已複製含雲端參數的行者分享連結！', 'success'); }
@@ -1343,12 +1622,13 @@
       if (!target) return;
       try {
         const res = await readCloudPayload(target);
-        box.textContent = `連線成功！\n雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}`;
+        box.textContent = `連線成功！\n雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}\n待同步佇列：${pendingSyncQueue.length} 筆`;
         showToast('雲端連線診斷成功！', 'success');
       } catch (e) { box.textContent = `連線受限：${e.message}`; showToast('雲端連線受限。', 'error'); }
     }
 
     async function submitRegistration() {
+      if (isSubmittingRegistration) return;
       const applicant = getApplicantFormData();
       const nameCheck = validateVolunteerName(applicant.name);
       updateApplicantNameValidationUI();
@@ -1360,22 +1640,26 @@
       if (selectedShiftIds.size === 0) { showToast('請至少勾選一個時段。', 'error'); return; }
 
       const targetIds = Array.from(selectedShiftIds);
+      isSubmittingRegistration = true;
       document.getElementById('submit-registration-btn').disabled = true;
       try {
         const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
         let added = 0, skippedDup = 0;
+        const nowTs = Date.now();
         targetIds.forEach(id => {
           const s = shiftMap[id];
           if (!s || getShiftBookedCount(md, id) >= s.needed) return;
           if (isVolunteerBookedShift(md, id, applicant.name, applicant.phone) || md.records.some(r => r.shiftId === id && (r.phone || '').trim() === applicant.phone)) {
             skippedDup++; return;
           }
+          const recId = 'rec-' + nowTs + '-' + Math.random().toString(36).slice(2, 6);
+          if (appState.deletedRecords && appState.deletedRecords[recId]) delete appState.deletedRecords[recId];
           md.records.push({
-            id: 'rec-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            id: recId,
             shiftId: id, volunteer: applicant.name, phone: applicant.phone,
             emergencyContact: applicant.emergencyContact, emergencyPhone: applicant.emergencyPhone,
             participated: applicant.participated, participatedRoles: applicant.participatedRoles, participatedOther: applicant.participatedOther,
-            applicantNote: applicant.note, timestamp: formatNowTimestamp(),
+            applicantNote: applicant.note, timestamp: formatNowTimestamp(), updatedAt: nowTs,
             attendance: 'PENDING', approvedHours: s.hours, note: '', uniformPickedUp: false, lunchMeal: false, uniformReturned: false
           });
           added++;
@@ -1394,7 +1678,10 @@
         } else if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
         renderAll();
         showToast(added > 0 ? `已完成報名！新增 ${added} 個護持時段` : '所選時段已額滿或重複', added > 0 ? 'success' : 'error');
-      } finally { updateFloatingBar(); }
+      } finally {
+        isSubmittingRegistration = false;
+        updateFloatingBar();
+      }
     }
 
     function isShiftToday(shift) { return Boolean(shift && shift.dateKey === formatTodayDateKey()); }
@@ -1410,6 +1697,7 @@
       openModal('取消登記', '確定要取消此筆護持時段登記嗎？取消後名額將釋出。', () => {
         const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
         if (!rec || rec.checkInTime) return;
+        recordDeletionTombstone(recordId, Date.now());
         md.records = md.records.filter(r => r.id !== recordId);
         saveState(); renderAll(); showToast(`已取消 ${rec.volunteer} 的登記`, 'success');
       });
@@ -1444,6 +1732,7 @@
         if (booked >= newShift.needed) { showToast('目標時段已額滿。', 'error'); return; }
         const oldHours = oldShift ? oldShift.hours : rec.approvedHours;
         rec.shiftId = targetShiftId;
+        rec.updatedAt = Date.now();
         if (Number(rec.approvedHours) === Number(oldHours) || rec.approvedHours == null) rec.approvedHours = newShift.hours;
       }
       closeEditRecordShiftModal(); saveState(); renderAll();
@@ -1512,7 +1801,7 @@
       countEl.textContent = `已選 ${chosen.length} 個時段`;
       hoursEl.textContent = `共 ${totalHours} 小時`;
       detailEl.textContent = chosen.length ? chosen.map(s => s.label).join('、') : '送出前請確認您勾選的日期與時段是否正確後再送出';
-      submitBtn.disabled = !(chosen.length > 0 && nameValid && Boolean(applicant.phone) && Boolean(applicant.participated) && roleValid);
+      submitBtn.disabled = isSubmittingRegistration || !(chosen.length > 0 && nameValid && Boolean(applicant.phone) && Boolean(applicant.participated) && roleValid);
     }
 
     function toggleOpenOnlyFilter() {
@@ -1603,7 +1892,6 @@
       }
       const selectedDate = dateFilter ? dateFilter.value : 'ALL';
 
-      // 先依日期篩選，再以「日期 + 行者姓名 + 手機」合併同日多時段（全時段）
       const dateRecords = md.records.filter(r => {
         const shift = shiftMap[r.shiftId];
         return selectedDate === 'ALL' || (shift && shift.dateKey === selectedDate);
@@ -1615,14 +1903,7 @@
         const dateKey = shift ? shift.dateKey : 'OTHER';
         const key = `${dateKey}::${(r.volunteer || '').trim()}::${(r.phone || '').trim()}`;
         if (!groupedMap.has(key)) {
-          groupedMap.set(key, {
-            key,
-            dateKey,
-            datePrefix: shift ? shift.datePrefix : dateKey,
-            volunteer: r.volunteer || '',
-            phone: r.phone || '',
-            items: []
-          });
+          groupedMap.set(key, { key, dateKey, datePrefix: shift ? shift.datePrefix : dateKey, volunteer: r.volunteer || '', phone: r.phone || '', items: [] });
         }
         groupedMap.get(key).items.push({ record: r, shift });
       });
@@ -1652,10 +1933,9 @@
       if (!cardsEl) return;
 
       cardsEl.innerHTML = visibleGroups.map(g => {
-        const sortedItems = g.items
-          .slice()
-          .sort((a, b) => (a.shift?.slotCode || '').localeCompare(b.shift?.slotCode || ''));
+        const sortedItems = g.items.slice().sort((a, b) => (a.shift?.slotCode || '').localeCompare(b.shift?.slotCode || ''));
         const isFullDay = sortedItems.length >= 2;
+        const totalHours = sortedItems.reduce((sum, { shift }) => sum + Number(shift?.hours || 0), 0);
         const allToday = sortedItems.every(({ shift }) => isShiftToday(shift));
         const allCheckedIn = sortedItems.every(({ record: r }) => Boolean(r.checkInTime));
         const allCheckedOut = sortedItems.every(({ record: r }) => Boolean(r.checkOutTime));
@@ -1666,63 +1946,20 @@
 
         const fullDayActionsHtml = isFullDay ? `
           <div class="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              ${fullDayInDisabled ? 'disabled' : ''}
-              onclick='openCheckInModal(null, ${idsJson})'
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedIn ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-800 hover:bg-amber-900 text-white')}"
-            >
-              ${allCheckedIn ? '全時段已簽到' : (!stationAllowed ? '鎖定' : '全時段簽到')}
-            </button>
-            <button
-              type="button"
-              ${fullDayOutDisabled ? 'disabled' : ''}
-              onclick='openCheckoutStatsModal(null, ${idsJson})'
-              class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedOut ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday || !allCheckedIn ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white')}"
-            >
-              ${allCheckedOut ? '全時段已簽退' : (!stationAllowed ? '鎖定' : '全時段簽退')}
-            </button>
+            <button type="button" ${fullDayInDisabled ? 'disabled' : ''} onclick='openCheckInModal(null, ${idsJson})' class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedIn ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-800 hover:bg-amber-900 text-white')}">${allCheckedIn ? '全時段已簽到' : (!stationAllowed ? '鎖定' : '全時段簽到')}</button>
+            <button type="button" ${fullDayOutDisabled ? 'disabled' : ''} onclick='openCheckoutStatsModal(null, ${idsJson})' class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedOut ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday || !allCheckedIn ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white')}">${allCheckedOut ? '全時段已簽退' : (!stationAllowed ? '鎖定' : '全時段簽退')}</button>
           </div>
         ` : '';
 
-        const slotRows = isFullDay
-          ? ''
-          : sortedItems.map(({ record: r, shift }) => {
-            const canToday = isShiftToday(shift);
-            const checkedIn = Boolean(r.checkInTime), checkedOut = Boolean(r.checkOutTime);
-            const inDisabled = !stationAllowed || !canToday || checkedIn;
-            const outDisabled = !stationAllowed || !canToday || !checkedIn || checkedOut;
-            return `
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2">
-                <div class="text-xs font-bold text-slate-800">
-                  ${escapeHtml(shift ? shift.slotWindow : r.shiftId)}
-                  <span class="text-[11px] font-normal text-slate-500 ml-1">${checkedIn ? `入 ${escapeHtml(r.checkInTime)}` : ''}${checkedOut ? ` / 出 ${escapeHtml(r.checkOutTime)}` : ''}</span>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <button type="button" ${inDisabled ? 'disabled' : ''} onclick="openCheckInModal('${r.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${checkedIn ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !canToday ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-700 hover:bg-amber-800 text-white')}">
-                    ${checkedIn ? '已簽到' : (!stationAllowed ? '鎖定' : '簽到')}
-                  </button>
-                  <button type="button" ${outDisabled ? 'disabled' : ''} onclick="openCheckoutStatsModal('${r.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${checkedOut ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !canToday || !checkedIn ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white')}">
-                    ${checkedOut ? '已簽退' : (!stationAllowed ? '鎖定' : '簽退')}
-                  </button>
-                </div>
-              </div>
-            `;
-          }).join('');
+        const slotRows = isFullDay ? '' : sortedItems.map(({ record: r, shift }) => {
+          const canToday = isShiftToday(shift);
+          const checkedIn = Boolean(r.checkInTime), checkedOut = Boolean(r.checkOutTime);
+          const inDisabled = !stationAllowed || !canToday || checkedIn;
+          const outDisabled = !stationAllowed || !canToday || !checkedIn || checkedOut;
+          return `<div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-3 py-2"><div class="text-xs font-bold text-slate-800">${escapeHtml(shift ? shift.slotWindow : r.shiftId)} <span class="text-[11px] font-normal text-slate-500 ml-1">${checkedIn ? `入 ${escapeHtml(r.checkInTime)}` : ''}${checkedOut ? ` / 出 ${escapeHtml(r.checkOutTime)}` : ''}</span></div><div class="flex items-center gap-1.5"><button type="button" ${inDisabled ? 'disabled' : ''} onclick="openCheckInModal('${r.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${checkedIn ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !canToday ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-700 hover:bg-amber-800 text-white')}">${checkedIn ? '已簽到' : (!stationAllowed ? '鎖定' : '簽到')}</button><button type="button" ${outDisabled ? 'disabled' : ''} onclick="openCheckoutStatsModal('${r.id}')" class="px-3 py-1.5 rounded-lg text-xs font-bold ${checkedOut ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !canToday || !checkedIn ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white')}">${checkedOut ? '已簽退' : (!stationAllowed ? '鎖定' : '簽退')}</button></div></div>`;
+        }).join('');
 
-        return `
-          <div class="rounded-2xl border border-amber-200/90 bg-white p-3.5 shadow-2xs space-y-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="text-base font-bold text-slate-900 truncate">${escapeHtml(g.volunteer)}</span>
-                ${isFullDay ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-800 text-white shrink-0">全時段</span>' : ''}
-                <span class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">${escapeHtml(g.datePrefix)}</span>
-              </div>
-              ${fullDayActionsHtml}
-            </div>
-            <div class="space-y-1.5">${slotRows}</div>
-          </div>
-        `;
+        return `<div class="rounded-2xl border border-amber-200/90 bg-white p-3.5 shadow-2xs space-y-2.5"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex items-center gap-2 min-w-0 flex-wrap"><span class="text-base font-bold text-slate-900 truncate">${escapeHtml(g.volunteer)}</span>${isFullDay ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-800 text-white shrink-0">全時段 · ${totalHours}h</span>` : ''}<span class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">${escapeHtml(g.datePrefix)}</span></div>${fullDayActionsHtml}</div><div class="space-y-1.5">${slotRows}</div></div>`;
       }).join('') || `<div class="col-span-full py-10 text-center text-sm text-slate-400">查無符合條件的出勤行者</div>`;
     }
 
@@ -1781,6 +2018,7 @@
     function renderAdminView() {
       if (!isAdminAuthenticated) return;
       syncStationLockUI();
+      updatePendingQueueBadge();
       const urlInput = document.getElementById('gas-webhook-url');
       if (urlInput && document.activeElement !== urlInput) urlInput.value = gasWebhookUrl || '';
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
@@ -1842,6 +2080,7 @@
         return;
       }
       shift.needed = parsed;
+      shift.neededUpdatedAt = Date.now();
       saveState();
       renderAll();
       showToast(`已更新 ${shift.label} 所需人數為 ${parsed} 人`, 'success');
@@ -1928,16 +2167,20 @@
     function saveResidentNotice() {
       if (!isAdminAuthenticated) return;
       appState.residentNotice = (document.getElementById('resident-notice-textarea')?.value || '').trim() || DEFAULT_RESIDENT_NOTICE;
-      appState.residentNoticeUpdatedAt = formatNowTimestamp(); saveState(); renderNoticeBanner(); showToast('已更新並發布常住公告', 'success');
+      appState.residentNoticeUpdatedAt = formatNowTimestamp();
+      appState.residentNoticeUpdatedTs = Date.now();
+      saveState(); renderNoticeBanner(); showToast('已更新並發布常住公告', 'success');
     }
 
-    function setRecordAttendance(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.attendance = value; saveState(); renderAdminView(); } }
-    function updateApprovedHours(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.approvedHours = Math.max(0, Number(value || 0)); saveState(); } }
-    function updateAttendanceNote(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.note = (value || '').trim(); saveState(); } }
+    function setRecordAttendance(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.attendance = value; rec.updatedAt = Date.now(); saveState(); renderAdminView(); } }
+    function updateApprovedHours(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.approvedHours = Math.max(0, Number(value || 0)); rec.updatedAt = Date.now(); saveState(); } }
+    function updateAttendanceNote(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.note = (value || '').trim(); rec.updatedAt = Date.now(); saveState(); } }
     function deleteRecord(recordId) {
       if (!isAdminAuthenticated) return;
       openModal('刪除報名紀錄', '確定要刪除此筆報名紀錄嗎？刪除後名額將釋出。', () => {
-        const md = getCurrentMonthData(); md.records = md.records.filter(r => r.id !== recordId);
+        const md = getCurrentMonthData();
+        recordDeletionTombstone(recordId, Date.now());
+        md.records = md.records.filter(r => r.id !== recordId);
         saveState(); renderAll(); showToast('已刪除報名紀錄', 'success');
       });
     }
@@ -1948,30 +2191,88 @@
       const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-backup-${formatTodayDateKey()}.json`; a.click(); URL.revokeObjectURL(url);
     }
 
+    function importSystemJsonBackup(event) {
+      if (!isAdminAuthenticated) return;
+      const file = event && event.target && event.target.files ? event.target.files[0] : null;
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const rawText = String(reader.result || '');
+          const parsed = JSON.parse(rawText);
+          const candidate = parsed && parsed.state && typeof parsed.state === 'object' ? parsed.state : parsed;
+          if (!candidate || !candidate.monthsData || !candidate.monthsData['2027-01']) {
+            showToast('JSON 檔案格式不符，無法還原。', 'error');
+            return;
+          }
+          openModal(
+            '還原 JSON 備份',
+            `確定要以「${file.name}」覆蓋目前的系統資料嗎？還原後建議同步至雲端。`,
+            async () => {
+              isApplyingRemoteState = true;
+              appState = normalizeIncomingState(candidate, Number(candidate.lastUpdatedAt || Date.now()));
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+              isApplyingRemoteState = false;
+              renderAll();
+              if (gasWebhookUrl) await pushStateToCloud(false, true);
+              showToast('已還原 JSON 系統備份！', 'success');
+            }
+          );
+        } catch (err) {
+          showToast('JSON 解析失敗，請確認檔案是否完整。', 'error');
+        } finally {
+          if (event && event.target) event.target.value = '';
+        }
+      };
+      reader.onerror = () => {
+        showToast('讀取備份檔案失敗。', 'error');
+        if (event && event.target) event.target.value = '';
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
+    function exportStatsCSV() {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const headers = ['登記時間', '行者姓名', '手機號碼', '是否參與過', '日期與時段', '簽到時間', '簽退時間', '出席狀態', '簽到裝置', '操作角色', '核定時數', '備註'];
+      const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const rows = md.records.map(r => {
+        const s = shiftMap[r.shiftId];
+        return [
+          r.timestamp || '',
+          r.volunteer || '',
+          r.phone || '',
+          formatParticipatedSummary(r),
+          s ? s.label : r.shiftId,
+          r.checkInTime || '',
+          r.checkOutTime || '',
+          r.attendance || 'PENDING',
+          r.checkInStationId || '',
+          r.checkInRole || '',
+          Number(r.approvedHours ?? 0),
+          r.note || r.applicantNote || ''
+        ].map(escapeCsv).join(',');
+      });
+      const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url;
+      a.download = `laha-congee-2027-attendance-${formatTodayDateKey()}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已下載出勤與時數 CSV 報表', 'success');
+    }
+
     function exportRecordsExcel() {
       if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr>
-          <td>${escapeHtml(r.timestamp || '')}</td>
-          <td>${escapeHtml(r.volunteer || '')}</td>
-          <td>${escapeHtml(r.phone || '')}</td>
-          <td>${escapeHtml(r.emergencyContact || '')}</td>
-          <td>${escapeHtml(r.emergencyPhone || '')}</td>
-          <td>${escapeHtml(formatParticipatedSummary(r))}</td>
-          <td>${escapeHtml(s ? s.dateKey : '')}</td>
-          <td>${escapeHtml(s ? s.slotWindow : r.shiftId)}</td>
-          <td>${escapeHtml(r.applicantNote || r.note || '')}</td>
-        </tr>`;
+        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(r.emergencyContact || '')}</td><td>${escapeHtml(r.emergencyPhone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.dateKey : '')}</td><td>${escapeHtml(s ? s.slotWindow : r.shiftId)}</td><td>${escapeHtml(r.applicantNote || r.note || '')}</td></tr>`;
       }).join('');
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>緊急聯絡人</th><th>緊急聯絡電話</th><th>是否參與過</th><th>發心日期</th><th>時段</th><th>備註事項</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
-      const url = URL.createObjectURL(blob), a = document.createElement('a');
-      a.href = url;
-      a.download = `laha-congee-2027-records-${formatTodayDateKey()}.xls`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-records-${formatTodayDateKey()}.xls`; a.click(); URL.revokeObjectURL(url);
       showToast('已下載報名紀錄明細 Excel 檔', 'success');
     }
 
@@ -1980,9 +2281,9 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.label : r.shiftId)}</td><td>${escapeHtml(r.attendance || 'PENDING')}</td><td>${escapeHtml(r.checkInStationId || '')}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeHtml(r.note || r.applicantNote || '')}</td></tr>`;
+        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.label : r.shiftId)}</td><td>${escapeHtml(r.attendance || 'PENDING')}</td><td>${escapeHtml(r.checkInStationId || '')}</td><td>${escapeHtml(r.checkInRole || '')}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeHtml(r.note || r.applicantNote || '')}</td></tr>`;
       }).join('');
-      const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>是否參與過</th><th>日期與時段</th><th>出席狀態</th><th>簽到裝置</th><th>核定時數</th><th>備註</th></tr>${bodyRows}</table></body></html>`;
+      const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>是否參與過</th><th>日期與時段</th><th>出席狀態</th><th>簽到裝置</th><th>操作角色</th><th>核定時數</th><th>備註</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
       const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-${formatTodayDateKey()}.xls`; a.click(); URL.revokeObjectURL(url);
     }
