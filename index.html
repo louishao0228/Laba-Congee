@@ -38,6 +38,21 @@
 
   <!-- 頂部導覽 -->
   <header class="bg-white/95 backdrop-blur border-b border-amber-200/80 sticky top-0 z-20">
+    <!-- 最上方 Banner -->
+    <div class="w-full bg-stone-950 border-b border-amber-900/40 overflow-hidden">
+      <div class="max-w-5xl mx-auto">
+        <div class="relative w-full h-32 sm:h-48 md:h-56 bg-gradient-to-r from-stone-950 via-amber-950 to-stone-900 overflow-hidden">
+          <img
+            src="./2020臘八粥_1920×550.jpg"
+            alt="菩薩寺平安臘八粥"
+            class="w-full h-full object-cover object-center"
+            onerror="this.style.display='none';"
+          />
+          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/15"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="max-w-5xl mx-auto px-3.5 sm:px-4 py-2.5 sm:py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3">
       <div class="flex items-center justify-between md:justify-start gap-2.5 sm:gap-3 min-w-0">
         <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -113,9 +128,20 @@
         </div>
 
         <!-- 同一手機號碼重複登記提醒 -->
-        <div id="duplicate-phone-alert" class="hidden mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1.5">
+        <div id="duplicate-phone-alert" class="hidden mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-2">
           <div class="font-bold">提醒：此手機號碼已有登記紀錄</div>
           <div id="duplicate-phone-summary" class="text-amber-900/90"></div>
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <button type="button" onclick="openSelfManageFromPhone()" class="px-3 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs transition">
+              自行修改／取消預約
+            </button>
+          </div>
+        </div>
+
+        <!-- 首次完成報名提醒 -->
+        <div id="registration-success-alert" class="hidden mb-3 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950 flex items-center justify-between gap-2">
+          <div id="registration-success-summary" class="font-bold">已完成報名</div>
+          <button type="button" onclick="hideRegistrationSuccessAlert()" class="text-emerald-800 hover:text-emerald-950 font-bold px-2 py-0.5">關閉</button>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -505,6 +531,27 @@
     </div>
   </div>
 
+  <!-- 修改報名日期／時段 Modal -->
+  <div id="edit-record-shift-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-800">修改報名日期與時段</h3>
+        <p id="edit-record-subtitle" class="text-xs text-slate-500 mt-0.5"></p>
+      </div>
+      <div class="space-y-3">
+        <div>
+          <label for="edit-record-shift-select" class="block text-xs font-bold text-slate-700 mb-1">目標日期與時段</label>
+          <select id="edit-record-shift-select" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"></select>
+        </div>
+        <p id="edit-record-hint" class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-2.5"></p>
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="closeEditRecordShiftModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold">取消</button>
+        <button type="button" onclick="confirmEditRecordShift()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold">儲存修改</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const DEFAULT_GAS_WEBHOOK_URL = '';
     const STORAGE_KEY = 'bodhi_laha_2027_v3';
@@ -528,7 +575,8 @@
     let isApplyingRemoteState = false;
     let cloudBlockedReason = '';
     let pendingCheckInRecordId = null;
-
+    let pendingEditRecordId = null;
+    let justSubmittedPhone = '';
     function buildLaha2027Shifts() {
       const specs = [
         { day: 7, dow: 3, slots: [{ code: 'S1', time: '09:00-12:00', hours: 3, needed: 30 }, { code: 'S2', time: '13:00-17:00', hours: 4, needed: 30 }], isHoliday: false },
@@ -660,9 +708,36 @@
     function handleApplicantInputChange() {
       const applicant = getApplicantFormData();
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(applicant)); } catch (e) {}
+      if (justSubmittedPhone && applicant.phone !== justSubmittedPhone) {
+        hideRegistrationSuccessAlert();
+      }
       updateDuplicatePhoneAlert(applicant.phone);
       renderRegisterView();
       updateFloatingBar();
+    }
+
+    function hideRegistrationSuccessAlert() {
+      justSubmittedPhone = '';
+      const box = document.getElementById('registration-success-alert');
+      if (box) box.classList.add('hidden');
+    }
+
+    function showRegistrationSuccessAlert(text) {
+      const box = document.getElementById('registration-success-alert');
+      const summary = document.getElementById('registration-success-summary');
+      if (!box || !summary) return;
+      summary.textContent = text || '已完成報名';
+      box.classList.remove('hidden');
+    }
+
+    function openSelfManageFromPhone() {
+      const phone = (document.getElementById('applicant-phone')?.value || '').trim();
+      switchTab('attendance');
+      const kwInput = document.getElementById('attendance-keyword-filter');
+      if (kwInput) {
+        kwInput.value = phone;
+        renderAttendanceView();
+      }
     }
 
     function updateDuplicatePhoneAlert(phone) {
@@ -675,8 +750,13 @@
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const matched = md.records.filter(r => (r.phone || '').trim() === cleanPhone);
       if (!matched.length) { alertBox.classList.add('hidden'); return; }
+      // 剛完成首次報名的當下，不跳出重複登記提醒，只顯示已完成報名
+      if (justSubmittedPhone === cleanPhone && matched.length === 1) {
+        alertBox.classList.add('hidden');
+        return;
+      }
       const labels = matched.map(r => `${r.volunteer}（${shiftMap[r.shiftId]?.label || r.shiftId}）`);
-      summaryEl.textContent = `已查到 ${matched.length} 筆登記：${labels.join('、')}。若為同一人加報其他時段可繼續勾選；若已登記相同時段將自動略過避免重複。`;
+      summaryEl.textContent = `已查到 ${matched.length} 筆登記：${labels.join('、')}。若為重複報名或需調整班次，可點選下方「自行修改／取消預約」。`;
       alertBox.classList.remove('hidden');
     }
 
@@ -888,11 +968,26 @@
           added++;
         });
         selectedShiftIds.clear();
-        if (added > 0) { saveState(false); if (gasWebhookUrl) await pushStateToCloud(false, false); }
+        if (added > 0) {
+          saveState(false);
+          if (gasWebhookUrl) await pushStateToCloud(false, false);
+          if (skippedDup > 0) {
+            hideRegistrationSuccessAlert();
+            updateDuplicatePhoneAlert(applicant.phone);
+          } else {
+            justSubmittedPhone = applicant.phone;
+            showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
+            const dupBox = document.getElementById('duplicate-phone-alert');
+            if (dupBox) dupBox.classList.add('hidden');
+          }
+        } else if (skippedDup > 0) {
+          hideRegistrationSuccessAlert();
+          updateDuplicatePhoneAlert(applicant.phone);
+        }
         renderAll();
         const msg = added > 0
-          ? `報名成功！新增 ${added} 個護持時段${skippedDup ? `（已略過 ${skippedDup} 個重複時段）` : ''}`
-          : (skippedDup ? '所選時段已重複登記或已額滿' : '所選時段已額滿');
+          ? `已完成報名！新增 ${added} 個護持時段${skippedDup ? `（已略過 ${skippedDup} 個重複時段）` : ''}`
+          : (skippedDup ? '偵測到重複報名，請使用自行修改／取消預約功能調整' : '所選時段已額滿');
         showToast(msg, added > 0 ? 'success' : 'error');
       } catch (err) {
         console.error('送出報名失敗：', err);
@@ -1113,9 +1208,9 @@
           const buttons = list.map(s => {
             const rem = Math.max(0, s.needed - getShiftBookedCount(md, s.id)), mine = isVolunteerBookedShift(md, s.id, applicant.name, applicant.phone), sel = selectedShiftIds.has(s.id), dis = rem <= 0 || mine;
             const cls = mine ? 'border-amber-200 bg-amber-50 text-amber-900 opacity-75 cursor-not-allowed' : rem <= 0 ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed' : sel ? 'border-amber-700 bg-amber-700 text-white' : 'border-slate-200 bg-slate-50 hover:border-amber-500 text-slate-800';
-            return `<button type="button" ${dis?'disabled':''} onclick="toggleShiftSelection('${s.id}')" class="mobile-slot-btn w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition ${cls}"><span class="text-xs sm:text-sm font-bold">${escapeHtml(s.slotWindow)}（${s.hours}h）</span><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${sel?'bg-white/20 text-white':'bg-white/90 text-slate-700'}">${mine?'已報':rem<=0?'已滿':'剩 '+rem}</span></button>`;
+            return `<button type="button" ${dis?'disabled':''} onclick="toggleShiftSelection('${s.id}')" class="mobile-slot-btn w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition ${cls}"><span class="text-xs sm:text-sm font-bold">${escapeHtml(s.slotWindow)}（${s.hours}h）</span><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${sel?'bg-white/20 text-white':'bg-white/90 text-slate-700'}">${mine?'已報':rem<=0?'已滿':'尚需 '+rem+' 人'}</span></button>`;
           }).join('');
-          cards.push(`<div class="rounded-2xl border p-3.5 space-y-2.5 ${first.isHoliday?'bg-amber-50/50 border-amber-200':'bg-white border-slate-200'}"><div class="text-sm font-bold text-slate-900">${escapeHtml(first.datePrefix)}</div><div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${buttons}</div></div>`);
+          cards.push(`<div class="rounded-2xl border p-3.5 space-y-2.5 bg-amber-50/50 border-amber-200"><div class="text-sm font-bold text-amber-900">${escapeHtml(first.datePrefix)}</div><div class="grid grid-cols-1 sm:grid-cols-3 gap-2">${buttons}</div></div>`);
         });
         container.innerHTML = cards.length ? `<div class="space-y-2.5">${cards.join('')}</div>` : `<div class="rounded-xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400">目前沒有符合篩選條件的可報名時段。</div>`;
         return;
@@ -1131,14 +1226,13 @@
           cells.push(`<div class="min-h-[112px] rounded-xl border border-slate-100 bg-slate-50/40 p-2 text-xs text-slate-300 font-semibold">${d}</div>`);
           continue;
         }
-        const isHol = rawList[0].isHoliday;
         const list = onlyOpenShiftsFilter ? rawList.filter(s => Math.max(0, s.needed - getShiftBookedCount(md, s.id)) > 0 && !isVolunteerBookedShift(md, s.id, applicant.name, applicant.phone)) : rawList;
         const slots = list.map(s => {
           const rem = Math.max(0, s.needed - getShiftBookedCount(md, s.id)), mine = isVolunteerBookedShift(md, s.id, applicant.name, applicant.phone), sel = selectedShiftIds.has(s.id), dis = rem <= 0 || mine;
           const cls = mine ? 'border-amber-200 bg-amber-50 text-amber-900 opacity-75 cursor-not-allowed' : rem <= 0 ? 'border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed' : sel ? 'border-amber-700 bg-amber-700 text-white' : 'border-slate-200 bg-slate-50 hover:border-amber-500 text-slate-800';
-          return `<button type="button" ${dis?'disabled':''} onclick="toggleShiftSelection('${s.id}')" class="w-full flex items-center justify-between px-2 py-1 rounded-lg border text-[10px] font-bold ${cls}"><span>${escapeHtml(s.slotWindow)}</span><span>${mine?'已報':rem<=0?'滿':'剩'+rem}</span></button>`;
+          return `<button type="button" ${dis?'disabled':''} onclick="toggleShiftSelection('${s.id}')" class="w-full flex items-center justify-between px-2 py-1 rounded-lg border text-[10px] font-bold ${cls}"><span>${escapeHtml(s.slotWindow)}</span><span>${mine?'已報':rem<=0?'滿':'尚需 '+rem+' 人'}</span></button>`;
         }).join('');
-        cells.push(`<div class="min-h-[112px] rounded-xl border p-2 flex flex-col gap-1.5 ${isHol?'bg-amber-50/60 border-amber-200':'bg-white border-amber-200/80'}"><div class="text-xs font-bold ${isHol?'text-amber-800':'text-slate-800'}">${d}</div><div class="space-y-1">${slots}</div></div>`);
+        cells.push(`<div class="min-h-[112px] rounded-xl border p-2 flex flex-col gap-1.5 bg-amber-50/60 border-amber-200"><div class="text-xs font-bold text-amber-800">${d}</div><div class="space-y-1">${slots}</div></div>`);
       }
       container.innerHTML = `<div class="overflow-x-auto pb-1"><div class="calendar-grid-shell min-w-[660px]"><div class="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1.5">${headers}</div><div class="grid grid-cols-7 gap-1.5 sm:gap-2">${cells.join('')}</div></div></div>`;
     }
@@ -1241,8 +1335,78 @@
       document.getElementById('admin-records-body').innerHTML = md.records.slice().reverse().map(r => {
         const s = shiftMap[r.shiftId];
         const em = [r.emergencyContact, r.emergencyPhone].filter(Boolean).join(' / ') || '-';
-        return `<tr><td class="py-2.5 px-4 text-xs text-slate-500">${escapeHtml(r.timestamp)}</td><td class="py-2.5 px-4 font-bold">${escapeHtml(r.volunteer)}<div class="text-xs font-normal text-slate-500">${escapeHtml(r.phone||'')}</div></td><td class="py-2.5 px-4 text-xs">${escapeHtml(em)}</td><td class="py-2.5 px-4 text-center text-xs">${escapeHtml(r.participated||'-')}</td><td class="py-2.5 px-4 text-xs">${s?escapeHtml(s.label):r.shiftId}<div class="text-[11px] text-slate-400">${escapeHtml(r.applicantNote||'')}</div></td><td class="py-2.5 px-4 text-center"><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded bg-rose-50 text-rose-600 text-xs font-bold">刪除</button></td></tr>`;
+        return `<tr><td class="py-2.5 px-4 text-xs text-slate-500">${escapeHtml(r.timestamp)}</td><td class="py-2.5 px-4 font-bold">${escapeHtml(r.volunteer)}<div class="text-xs font-normal text-slate-500">${escapeHtml(r.phone||'')}</div></td><td class="py-2.5 px-4 text-xs">${escapeHtml(em)}</td><td class="py-2.5 px-4 text-center text-xs">${escapeHtml(r.participated||'-')}</td><td class="py-2.5 px-4 text-xs">${s?escapeHtml(s.label):r.shiftId}<div class="text-[11px] text-slate-400">${escapeHtml(r.applicantNote||'')}</div></td><td class="py-2.5 px-4 text-center whitespace-nowrap"><div class="inline-flex items-center gap-1.5"><button type="button" onclick="openEditRecordShiftModal('${r.id}')" class="px-2.5 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold">修改日期</button><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold">刪除</button></div></td></tr>`;
       }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">無紀錄</td></tr>`;
+    }
+
+    function openEditRecordShiftModal(recordId) {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData();
+      const rec = md.records.find(r => r.id === recordId);
+      if (!rec) return;
+      const currentShift = md.shifts.find(s => s.id === rec.shiftId);
+      pendingEditRecordId = recordId;
+
+      document.getElementById('edit-record-subtitle').textContent = `行者：${rec.volunteer}（${rec.phone || '無電話'}）`;
+      document.getElementById('edit-record-hint').textContent = `目前時段：${currentShift ? currentShift.label : rec.shiftId}。修改後將同步更新核定時數（若尚未手動改過或為原時數）。`;
+
+      const selectEl = document.getElementById('edit-record-shift-select');
+      selectEl.innerHTML = md.shifts.map(s => {
+        const booked = md.records.filter(r => r.shiftId === s.id && r.id !== rec.id).length;
+        const rem = Math.max(0, s.needed - booked);
+        const isCurrent = s.id === rec.shiftId;
+        const disabledAttr = (!isCurrent && rem <= 0) ? 'disabled' : '';
+        return `<option value="${s.id}" ${isCurrent ? 'selected' : ''} ${disabledAttr}>${escapeHtml(s.label)}（${s.hours}h，剩 ${rem}/${s.needed}）</option>`;
+      }).join('');
+
+      const m = document.getElementById('edit-record-shift-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeEditRecordShiftModal() {
+      pendingEditRecordId = null;
+      const m = document.getElementById('edit-record-shift-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmEditRecordShift() {
+      if (!isAdminAuthenticated || !pendingEditRecordId) return;
+      const md = getCurrentMonthData();
+      const rec = md.records.find(r => r.id === pendingEditRecordId);
+      if (!rec) { closeEditRecordShiftModal(); return; }
+
+      const targetShiftId = document.getElementById('edit-record-shift-select').value;
+      const targetShift = md.shifts.find(s => s.id === targetShiftId);
+      if (!targetShift) { showToast('找不到目標時段。', 'error'); return; }
+
+      if (targetShift.id !== rec.shiftId) {
+        const booked = md.records.filter(r => r.shiftId === targetShift.id && r.id !== rec.id).length;
+        if (booked >= targetShift.needed) {
+          showToast('目標時段已額滿，無法改期。', 'error');
+          return;
+        }
+        const hasDup = md.records.some(r =>
+          r.id !== rec.id &&
+          r.shiftId === targetShift.id &&
+          ((r.phone && rec.phone && r.phone.trim() === rec.phone.trim()) || r.volunteer === rec.volunteer)
+        );
+        if (hasDup) {
+          showToast('該行者已登記目標時段，請勿重複。', 'error');
+          return;
+        }
+      }
+
+      const oldShift = md.shifts.find(s => s.id === rec.shiftId);
+      const wasDefaultHours = !oldShift || typeof rec.approvedHours !== 'number' || rec.approvedHours === oldShift.hours;
+      rec.shiftId = targetShift.id;
+      if (wasDefaultHours) rec.approvedHours = targetShift.hours;
+
+      closeEditRecordShiftModal();
+      saveState();
+      renderAll();
+      showToast(`已將 ${rec.volunteer} 的報名修改為 ${targetShift.label}`, 'success');
     }
 
     function downloadExcelTable(filename, headers, rows, totalsRow) {
