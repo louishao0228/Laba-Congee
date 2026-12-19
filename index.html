@@ -626,21 +626,193 @@
     let isApplyingRemoteState = false;
     let cloudBlockedReason = '';
     let pendingCheckInRecordId = null;
+    let pendingCheckInRecordIds = [];
     let pendingEditRecordId = null;
+    let pendingCheckOutRecordIds = [];
     let justSubmittedPhone = '';
     let activeTab = 'register';
-    let toastTimer = null;
-    let isStationDeviceLocked = false;
-    let stationDeviceId = '';
     let attendanceSelectedName = '';
+    let stationDeviceId = '';
+    let isStationDeviceLocked = false;
+    let toastTimer = null;
 
     function getOrCreateStationDeviceId() {
-      let id = localStorage.getItem(STATION_DEVICE_ID_KEY) || '';
-      if (!id) {
-        id = 'STN-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Date.now().toString(36).slice(-4).toUpperCase();
-        localStorage.setItem(STATION_DEVICE_ID_KEY, id);
+      try {
+        let id = localStorage.getItem(STATION_DEVICE_ID_KEY);
+        if (!id) {
+          id = 'STN-' + Math.random().toString(36).slice(2, 6).toUpperCase() + '-' + Date.now().toString(36).slice(-4).toUpperCase();
+          localStorage.setItem(STATION_DEVICE_ID_KEY, id);
+        }
+        return id;
+      } catch (e) {
+        return 'STN-LOCAL';
       }
-      return id;
+    }
+
+    function openCheckInModal(recordId, recordIds = null) {
+      if (!canOperateAttendanceStation()) { showToast('此裝置未鎖定為報到台，無法執行簽到。', 'error'); return; }
+      const md = getCurrentMonthData();
+      const targetIds = Array.isArray(recordIds) && recordIds.length ? recordIds : [recordId];
+      const targets = targetIds
+        .map(id => {
+          const rec = md.records.find(r => r.id === id);
+          const shift = rec ? md.shifts.find(s => s.id === rec.shiftId) : null;
+          return rec && shift ? { rec, shift } : null;
+        })
+        .filter(Boolean);
+      if (!targets.length) return;
+
+      const primary = targets[0];
+      if (!targets.every(t => isShiftToday(t.shift))) {
+        showToast(`非當日護持時段（${primary.shift.dateKey}），無法簽到。`, 'error');
+        return;
+      }
+
+      pendingCheckInRecordId = primary.rec.id;
+      pendingCheckInRecordIds = targets.map(t => t.rec.id);
+
+      const isBatch = targets.length > 1;
+      document.getElementById('checkin-modal-subtitle').textContent = isBatch
+        ? `全時段合併報到（共 ${targets.length} 個時段：${targets.map(t => t.shift.slotWindow).join('、')}）`
+        : primary.shift.label;
+      document.getElementById('checkin-modal-name').textContent = primary.rec.volunteer;
+      document.getElementById('checkin-modal-phone').textContent = primary.rec.phone || '-';
+      document.getElementById('checkin-uniform-checkbox').checked = targets.some(t => Boolean(t.rec.uniformPickedUp));
+      const showLunch = targets.some(t => isMorningOrFullShift(t.shift, md));
+      document.getElementById('checkin-lunch-row').classList.toggle('hidden', !showLunch);
+      document.getElementById('checkin-lunch-checkbox').checked = targets.some(t => Boolean(t.rec.lunchMeal));
+      document.getElementById('checkin-note-input').value = primary.rec.note || primary.rec.applicantNote || '';
+      const m = document.getElementById('checkin-form-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeCheckinFormModal() {
+      pendingCheckInRecordId = null;
+      pendingCheckInRecordIds = [];
+      const m = document.getElementById('checkin-form-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmCheckInWithDetails() {
+      const targetIds = pendingCheckInRecordIds.length ? pendingCheckInRecordIds : (pendingCheckInRecordId ? [pendingCheckInRecordId] : []);
+      if (!canOperateAttendanceStation() || !targetIds.length) return;
+      const md = getCurrentMonthData();
+      const targets = targetIds
+        .map(id => {
+          const rec = md.records.find(r => r.id === id);
+          const shift = rec ? md.shifts.find(s => s.id === rec.shiftId) : null;
+          return rec && shift ? { rec, shift } : null;
+        })
+        .filter(Boolean);
+      if (!targets.length) return;
+      if (!targets.every(t => isShiftToday(t.shift))) {
+        closeCheckinFormModal();
+        showToast('非當日護持時段，無法簽到。', 'error');
+        return;
+      }
+
+      const nowTime = formatNowTimeOnly();
+      const pickedUniform = Boolean(document.getElementById('checkin-uniform-checkbox').checked);
+      const lunchVisible = !document.getElementById('checkin-lunch-row').classList.contains('hidden');
+      const wantLunch = lunchVisible ? Boolean(document.getElementById('checkin-lunch-checkbox').checked) : false;
+      const noteVal = (document.getElementById('checkin-note-input').value || '').trim();
+
+      targets.forEach(({ rec, shift }) => {
+        if (!rec.checkInTime) {
+          rec.checkInTime = nowTime;
+          rec.checkInStationId = stationDeviceId;
+        }
+        rec.attendance = 'PRESENT';
+        rec.uniformPickedUp = pickedUniform;
+        rec.lunchMeal = isMorningOrFullShift(shift, md) ? wantLunch : false;
+        rec.note = noteVal;
+      });
+
+      const volunteerName = targets[0].rec.volunteer;
+      const count = targets.length;
+      closeCheckinFormModal();
+      saveState();
+      renderAll();
+      showToast(count > 1 ? `${volunteerName} 已完成全時段簽到（${count} 個時段，${nowTime}）` : `${volunteerName} 已完成簽到（${nowTime}）`, 'success');
+    }
+
+    function openCheckoutStatsModal(recordId, recordIds = null) {
+      if (!canOperateAttendanceStation()) { showToast('此裝置未鎖定為報到台，無法執行簽退。', 'error'); return; }
+      const md = getCurrentMonthData();
+      const targetIds = Array.isArray(recordIds) && recordIds.length ? recordIds : [recordId];
+      const targets = targetIds
+        .map(id => {
+          const rec = md.records.find(r => r.id === id);
+          const shift = rec ? md.shifts.find(s => s.id === rec.shiftId) : null;
+          return rec && shift ? { rec, shift } : null;
+        })
+        .filter(Boolean);
+      if (!targets.length) return;
+      if (!targets.every(t => isShiftToday(t.shift) && Boolean(t.rec.checkInTime))) {
+        showToast('請先完成當日所有時段簽到後再簽退。', 'error');
+        return;
+      }
+
+      const primary = targets[0];
+      pendingCheckOutRecordId = primary.rec.id;
+      pendingCheckOutRecordIds = targets.map(t => t.rec.id);
+
+      const isBatch = targets.length > 1;
+      document.getElementById('checkout-modal-subtitle').textContent = isBatch
+        ? `全時段合併簽退（共 ${targets.length} 個時段：${targets.map(t => t.shift.slotWindow).join('、')}）`
+        : primary.shift.label;
+      document.getElementById('checkout-modal-name').textContent = primary.rec.volunteer;
+      document.getElementById('checkout-modal-phone').textContent = primary.rec.phone || '-';
+      document.getElementById('checkout-return-uniform-checkbox').checked = targets.some(t => Boolean(t.rec.uniformReturned));
+      document.getElementById('checkout-handover-note').value = primary.rec.note || '';
+      const m = document.getElementById('checkout-stats-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+
+    function closeCheckoutStatsModal() {
+      pendingCheckOutRecordId = null;
+      pendingCheckOutRecordIds = [];
+      const m = document.getElementById('checkout-stats-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmCheckOutWithStats() {
+      const targetIds = pendingCheckOutRecordIds.length ? pendingCheckOutRecordIds : (pendingCheckOutRecordId ? [pendingCheckOutRecordId] : []);
+      if (!canOperateAttendanceStation() || !targetIds.length) return;
+      const md = getCurrentMonthData();
+      const targets = targetIds
+        .map(id => {
+          const rec = md.records.find(r => r.id === id);
+          const shift = rec ? md.shifts.find(s => s.id === rec.shiftId) : null;
+          return rec && shift ? { rec, shift } : null;
+        })
+        .filter(Boolean);
+      if (!targets.length || !targets.every(t => isShiftToday(t.shift) && Boolean(t.rec.checkInTime))) {
+        closeCheckoutStatsModal();
+        return;
+      }
+
+      const nowTime = formatNowTimeOnly();
+      const returnedUniform = Boolean(document.getElementById('checkout-return-uniform-checkbox').checked);
+      const noteVal = (document.getElementById('checkout-handover-note').value || '').trim();
+
+      targets.forEach(({ rec, shift }) => {
+        if (!rec.checkOutTime) {
+          rec.checkOutTime = nowTime;
+          rec.checkOutStationId = stationDeviceId;
+        }
+        rec.attendance = 'PRESENT';
+        rec.approvedHours = shift.hours;
+        rec.uniformReturned = returnedUniform;
+        rec.note = noteVal;
+      });
+
+      const volunteerName = targets[0].rec.volunteer;
+      const count = targets.length;
+      closeCheckoutStatsModal();
+      saveState();
+      renderAll();
+      showToast(count > 1 ? `${volunteerName} 已完成全時段簽退（${count} 個時段，${nowTime}）` : `${volunteerName} 已完成簽退（${nowTime}）`, 'success');
     }
 
     function canOperateAttendanceStation() {
@@ -1193,66 +1365,6 @@
       return isMorningSlot || sameDaySlots.some(s => s.slotWindow.startsWith('12:') || s.slotWindow.startsWith('13:'));
     }
 
-    function openCheckInModal(recordId) {
-      if (!canOperateAttendanceStation()) { showToast('此裝置未鎖定為報到台，無法執行簽到。', 'error'); return; }
-      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
-      if (!rec) return;
-      const shift = md.shifts.find(s => s.id === rec.shiftId);
-      if (!isShiftToday(shift)) { showToast(`非當日護持時段（${shift ? shift.dateKey : ''}），無法簽到。`, 'error'); return; }
-      pendingCheckInRecordId = recordId;
-      document.getElementById('checkin-modal-subtitle').textContent = shift ? shift.label : rec.shiftId;
-      document.getElementById('checkin-modal-name').textContent = rec.volunteer;
-      document.getElementById('checkin-modal-phone').textContent = rec.phone || '-';
-      document.getElementById('checkin-uniform-checkbox').checked = Boolean(rec.uniformPickedUp);
-      document.getElementById('checkin-lunch-row').classList.toggle('hidden', !isMorningOrFullShift(shift, md));
-      document.getElementById('checkin-lunch-checkbox').checked = Boolean(rec.lunchMeal);
-      document.getElementById('checkin-note-input').value = rec.note || rec.applicantNote || '';
-      const m = document.getElementById('checkin-form-modal'); m.classList.remove('hidden'); m.classList.add('flex');
-    }
-
-    function closeCheckinFormModal() { pendingCheckInRecordId = null; const m = document.getElementById('checkin-form-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
-
-    function confirmCheckInWithDetails() {
-      if (!canOperateAttendanceStation() || !pendingCheckInRecordId) return;
-      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === pendingCheckInRecordId);
-      if (!rec) return;
-      const shift = md.shifts.find(s => s.id === rec.shiftId);
-      if (!isShiftToday(shift)) { closeCheckinFormModal(); showToast('非當日護持時段，無法簽到。', 'error'); return; }
-      rec.checkInTime = formatNowTimeOnly(); rec.checkInStationId = stationDeviceId; rec.attendance = 'PRESENT';
-      rec.uniformPickedUp = Boolean(document.getElementById('checkin-uniform-checkbox').checked);
-      const lunchVisible = !document.getElementById('checkin-lunch-row').classList.contains('hidden');
-      rec.lunchMeal = lunchVisible ? Boolean(document.getElementById('checkin-lunch-checkbox').checked) : false;
-      rec.note = (document.getElementById('checkin-note-input').value || '').trim();
-      closeCheckinFormModal(); saveState(); renderAll();
-      showToast(`${rec.volunteer} 已完成簽到（${rec.checkInTime}）`, 'success');
-    }
-
-    function openCheckoutStatsModal(recordId) {
-      if (!canOperateAttendanceStation()) { showToast('此裝置未鎖定為報到台，無法執行簽退。', 'error'); return; }
-      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId), shift = md.shifts.find(s => s.id === rec.shiftId);
-      if (!rec || !shift || !isShiftToday(shift) || !rec.checkInTime) return;
-      pendingCheckOutRecordId = recordId;
-      document.getElementById('checkout-modal-subtitle').textContent = shift.label;
-      document.getElementById('checkout-modal-name').textContent = rec.volunteer;
-      document.getElementById('checkout-modal-phone').textContent = rec.phone || '-';
-      document.getElementById('checkout-return-uniform-checkbox').checked = Boolean(rec.uniformReturned);
-      document.getElementById('checkout-handover-note').value = rec.note || '';
-      const m = document.getElementById('checkout-stats-modal'); m.classList.remove('hidden'); m.classList.add('flex');
-    }
-
-    function closeCheckoutStatsModal() { pendingCheckOutRecordId = null; const m = document.getElementById('checkout-stats-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
-
-    function confirmCheckOutWithStats() {
-      if (!canOperateAttendanceStation() || !pendingCheckOutRecordId) return;
-      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === pendingCheckOutRecordId), shift = md.shifts.find(s => s.id === rec.shiftId);
-      if (!rec || !shift || !isShiftToday(shift)) { closeCheckoutStatsModal(); return; }
-      rec.checkOutTime = formatNowTimeOnly(); rec.checkOutStationId = stationDeviceId; rec.attendance = 'PRESENT'; rec.approvedHours = shift.hours;
-      rec.uniformReturned = Boolean(document.getElementById('checkout-return-uniform-checkbox').checked);
-      rec.note = (document.getElementById('checkout-handover-note').value || '').trim();
-      closeCheckoutStatsModal(); saveState(); renderAll();
-      showToast(`${rec.volunteer} 已完成簽退（${rec.checkOutTime}）`, 'success');
-    }
-
     function cancelVolunteerReservation(recordId) {
       openModal('取消登記', '確定要取消此筆護持時段登記嗎？取消後名額將釋出。', () => {
         const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
@@ -1496,11 +1608,51 @@
       if (!cardsEl) return;
 
       cardsEl.innerHTML = visibleGroups.map(g => {
-        const isFullDay = g.items.length >= 2;
-        const slotRows = g.items
+        const sortedItems = g.items
           .slice()
-          .sort((a, b) => (a.shift?.slotCode || '').localeCompare(b.shift?.slotCode || ''))
-          .map(({ record: r, shift }) => {
+          .sort((a, b) => (a.shift?.slotCode || '').localeCompare(b.shift?.slotCode || ''));
+        const isFullDay = sortedItems.length >= 2;
+        const allToday = sortedItems.every(({ shift }) => isShiftToday(shift));
+        const allCheckedIn = sortedItems.every(({ record: r }) => Boolean(r.checkInTime));
+        const allCheckedOut = sortedItems.every(({ record: r }) => Boolean(r.checkOutTime));
+        const idsJson = escapeHtml(JSON.stringify(sortedItems.map(({ record: r }) => r.id)));
+
+        const fullDayInDisabled = !stationAllowed || !allToday || allCheckedIn;
+        const fullDayOutDisabled = !stationAllowed || !allToday || !allCheckedIn || allCheckedOut;
+
+        const fullDayActionsHtml = isFullDay ? `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              ${fullDayInDisabled ? 'disabled' : ''}
+              onclick='openCheckInModal(null, ${idsJson})'
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedIn ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-800 hover:bg-amber-900 text-white')}"
+            >
+              ${allCheckedIn ? '全時段已簽到' : (!stationAllowed ? '鎖定' : '全時段簽到')}
+            </button>
+            <button
+              type="button"
+              ${fullDayOutDisabled ? 'disabled' : ''}
+              onclick='openCheckoutStatsModal(null, ${idsJson})'
+              class="px-3 py-1.5 rounded-lg text-xs font-bold transition ${allCheckedOut ? 'bg-emerald-100 text-emerald-800' : (!stationAllowed || !allToday || !allCheckedIn ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-600 hover:bg-amber-700 text-white')}"
+            >
+              ${allCheckedOut ? '全時段已簽退' : (!stationAllowed ? '鎖定' : '全時段簽退')}
+            </button>
+          </div>
+        ` : '';
+
+        const slotRows = isFullDay
+          ? `
+            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50/70 border border-amber-200/80 px-3 py-2 text-xs text-slate-700">
+              <div class="font-semibold">
+                涵蓋時段：${escapeHtml(sortedItems.map(({ shift }) => shift ? shift.slotWindow : '').filter(Boolean).join('、'))}
+              </div>
+              <div class="text-[11px] text-slate-500">
+                ${sortedItems.map(({ record: r, shift }) => `${escapeHtml(shift?.slotWindow || '')} ${r.checkInTime ? `入${escapeHtml(r.checkInTime)}` : '未入'}${r.checkOutTime ? `/出${escapeHtml(r.checkOutTime)}` : ''}`).join(' ・ ')}
+              </div>
+            </div>
+          `
+          : sortedItems.map(({ record: r, shift }) => {
             const canToday = isShiftToday(shift);
             const checkedIn = Boolean(r.checkInTime), checkedOut = Boolean(r.checkOutTime);
             const inDisabled = !stationAllowed || !canToday || checkedIn;
@@ -1525,12 +1677,13 @@
 
         return `
           <div class="rounded-2xl border border-amber-200/90 bg-white p-3.5 shadow-2xs space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="text-base font-bold text-slate-900 truncate">${escapeHtml(g.volunteer)}</span>
                 ${isFullDay ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-800 text-white shrink-0">全時段</span>' : ''}
+                <span class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">${escapeHtml(g.datePrefix)}</span>
               </div>
-              <span class="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md shrink-0">${escapeHtml(g.datePrefix)}</span>
+              ${fullDayActionsHtml}
             </div>
             <div class="space-y-1.5">${slotRows}</div>
           </div>
