@@ -1642,16 +1642,7 @@
         ` : '';
 
         const slotRows = isFullDay
-          ? `
-            <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50/70 border border-amber-200/80 px-3 py-2 text-xs text-slate-700">
-              <div class="font-semibold">
-                涵蓋時段：${escapeHtml(sortedItems.map(({ shift }) => shift ? shift.slotWindow : '').filter(Boolean).join('、'))}
-              </div>
-              <div class="text-[11px] text-slate-500">
-                ${sortedItems.map(({ record: r, shift }) => `${escapeHtml(shift?.slotWindow || '')} ${r.checkInTime ? `入${escapeHtml(r.checkInTime)}` : '未入'}${r.checkOutTime ? `/出${escapeHtml(r.checkOutTime)}` : ''}`).join(' ・ ')}
-              </div>
-            </div>
-          `
+          ? ''
           : sortedItems.map(({ record: r, shift }) => {
             const canToday = isShiftToday(shift);
             const checkedIn = Boolean(r.checkInTime), checkedOut = Boolean(r.checkOutTime);
