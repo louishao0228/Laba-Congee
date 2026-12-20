@@ -1731,6 +1731,34 @@
       } catch (e) { box.textContent = `連線受限：${e.message}`; showToast('雲端連線受限。', 'error'); }
     }
 
+    async function pushAtomicRegistrationToCloud(applicant, shiftIds, nowTs, timestamp) {
+      if (!gasWebhookUrl) return null;
+      const formatErr = validateGasUrl(gasWebhookUrl);
+      if (formatErr) return null;
+      const formBody = new URLSearchParams();
+      formBody.append('payload', JSON.stringify({
+        action: 'register',
+        updatedAt: nowTs,
+        timestamp,
+        applicant,
+        shiftIds
+      }));
+      try {
+        const res = await fetch(gasWebhookUrl, {
+          method: 'POST',
+          mode: 'cors',
+          redirect: 'follow',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: formBody.toString()
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        return data;
+      } catch (e) {
+        return null;
+      }
+    }
+
     async function submitRegistration() {
       if (isSubmittingRegistration) return;
       const applicant = getApplicantFormData();
@@ -1747,12 +1775,45 @@
       isSubmittingRegistration = true;
       document.getElementById('submit-registration-btn').disabled = true;
       try {
+        const nowTs = Date.now();
+        const timestamp = formatNowTimestamp();
+
+        if (gasWebhookUrl && navigator.onLine) {
+          const atomicRes = await pushAtomicRegistrationToCloud(applicant, targetIds, nowTs, timestamp);
+          if (atomicRes && atomicRes.ok) {
+            selectedShiftIds.clear();
+            await syncFromCloudNow(false);
+            const added = Number(atomicRes.addedCount || 0);
+            const skippedFull = Array.isArray(atomicRes.skippedFull) ? atomicRes.skippedFull.length : 0;
+            const skippedDup = Array.isArray(atomicRes.skippedDup) ? atomicRes.skippedDup.length : 0;
+            if (added > 0) {
+              if (skippedDup > 0 || skippedFull > 0) {
+                hideRegistrationSuccessAlert();
+                updateDuplicatePhoneAlert(applicant.phone);
+              } else {
+                justSubmittedPhone = applicant.phone;
+                showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
+                setApplicantFormData({});
+                localStorage.removeItem(DRAFT_KEY);
+                document.getElementById('duplicate-phone-alert')?.classList.add('hidden');
+              }
+              renderAll();
+              const extraMsg = skippedFull > 0 ? `（${skippedFull} 個時段剛額滿已略過）` : '';
+              showToast(`已完成報名！新增 ${added} 個護持時段${extraMsg}`, 'success');
+            } else {
+              if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
+              renderAll();
+              showToast(skippedFull > 0 ? '所選時段已額滿，未能新增報名' : '所選時段已重複登記', 'error');
+            }
+            return;
+          }
+        }
+
         if (gasWebhookUrl && navigator.onLine) {
           await syncFromCloudNow(false);
         }
         const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
         let added = 0, skippedDup = 0;
-        const nowTs = Date.now();
         targetIds.forEach(id => {
           const s = shiftMap[id];
           if (!s || getShiftBookedCount(md, id) >= s.needed) return;
@@ -1766,7 +1827,7 @@
             shiftId: id, volunteer: applicant.name, phone: applicant.phone,
             emergencyContact: applicant.emergencyContact, emergencyPhone: applicant.emergencyPhone,
             participated: applicant.participated, participatedRoles: applicant.participatedRoles, participatedOther: applicant.participatedOther,
-            applicantNote: applicant.note, timestamp: formatNowTimestamp(), updatedAt: nowTs,
+            applicantNote: applicant.note, timestamp, updatedAt: nowTs,
             attendance: 'PENDING', approvedHours: s.hours, note: '', uniformPickedUp: false, lunchMeal: false, uniformReturned: false
           });
           added++;
