@@ -768,23 +768,6 @@
     let pendingSyncQueue = [];
     let isSubmittingRegistration = false;
     let isFlushingQueue = false;
-    let cloudBackoffMs = 25000;
-    let lastCloudSyncText = '';
-    function setLastSyncedNow() {
-      const now = new Date();
-      lastCloudSyncText = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
-    }
-    function syncSlotFilterOptions(selectEl, shifts) {
-      if (!selectEl) return;
-      const current = selectEl.value || 'ALL';
-      const slots = Array.from(new Set((shifts || []).map(s => s.slotWindow).filter(Boolean)));
-      selectEl.innerHTML =
-        '<option value="ALL">全部時段</option>' +
-        slots.map(slot => `<option value="${escapeHtml(slot)}">${escapeHtml(slot)}</option>`).join('');
-      if (slots.includes(current)) {
-        selectEl.value = current;
-      }
-    }
 
     function getCurrentOperatorRole() {
       return isAdminAuthenticated ? 'ADMIN' : (isStationDeviceLocked ? 'STATION' : 'GUEST');
@@ -1351,7 +1334,7 @@
     function getShiftBookedCount(md, shiftId) { return md.records.filter(r => r.shiftId === shiftId).length; }
     function isVolunteerBookedShift(md, shiftId, name, phone) {
       if (!name) return false;
-      const normPhone = normalizePhoneDigits(phone); return md.records.some(r => r.shiftId === shiftId && r.volunteer === name && (!normPhone || normalizePhoneDigits(r.phone) === normPhone));
+      return md.records.some(r => r.shiftId === shiftId && r.volunteer === name && (!phone || r.phone === phone));
     }
 
     function recordDeletionTombstone(recordId, deletedAt = Date.now()) {
@@ -1537,11 +1520,11 @@
       const alertBox = document.getElementById('duplicate-phone-alert');
       const summaryEl = document.getElementById('duplicate-phone-summary');
       if (!alertBox || !summaryEl) return;
-      const cleanPhone = normalizePhoneDigits(phone);
+      const cleanPhone = String(phone || '').trim();
       if (!cleanPhone) { alertBox.classList.add('hidden'); return; }
       const md = getCurrentMonthData();
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
-      const matched = md.records.filter(r => normalizePhoneDigits(r.phone) === cleanPhone);
+      const matched = md.records.filter(r => (r.phone || '').trim() === cleanPhone);
       if (!matched.length || justSubmittedPhone === cleanPhone) { alertBox.classList.add('hidden'); return; }
       const labels = matched.map(r => `${r.volunteer}（${shiftMap[r.shiftId]?.label || r.shiftId}）`);
       summaryEl.textContent = `已查到 ${matched.length} 筆登記：${labels.join('、')}。若為重複報名或需調整班次，可點選下方「自行修改／取消預約」。`;
@@ -1639,15 +1622,14 @@
           isApplyingRemoteState = false;
           if (showFeedback) showToast('已合併雲端最新資料（含刪除墓碑與紀錄時間戳）。', 'success');
         }
-        setLastSyncedNow();
         updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已同步');
-        return true;
+        return data;
       } catch (err) {
         isApplyingRemoteState = false;
         cloudBlockedReason = err && err.message ? err.message : '雲端連線受限';
         updateCloudStatusUI('error', '雲端受限');
         if (showFeedback) showToast('雲端連線受限，已保留本機資料。', 'error');
-        return false;
+        return null;
       }
     }
 
@@ -1718,22 +1700,7 @@
       }
     }
 
-    function startCloudPolling() {
-      stopCloudPolling();
-      if (!gasWebhookUrl) return;
-      cloudBackoffMs = 25000;
-      const schedule = () => {
-        cloudPollTimer = setTimeout(async () => {
-          if (document.visibilityState === 'visible') {
-            await flushPendingCloudQueue(false);
-            const ok = await syncFromCloudNow(false);
-            cloudBackoffMs = ok ? 25000 : Math.min(cloudBackoffMs * 2, 120000);
-          }
-          schedule();
-        }, cloudBackoffMs);
-      };
-      schedule();
-    }
+    function startCloudPolling() { stopCloudPolling(); if (!gasWebhookUrl) return; cloudPollTimer = setInterval(() => { if (document.visibilityState === 'visible') { flushPendingCloudQueue(false); syncFromCloudNow(false); } }, 6000); }
     function stopCloudPolling() { if (cloudPollTimer) { clearInterval(cloudPollTimer); cloudPollTimer = null; } }
 
     function updateCloudStatusUI(state = null, label = null) {
@@ -1741,7 +1708,7 @@
       const queueSuffix = pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length}）` : '';
       if (!state) { state = gasWebhookUrl ? 'synced' : 'local'; label = (gasWebhookUrl ? '雲端已連結' : '本機模式') + queueSuffix; }
       if (dot) dot.className = 'w-2 h-2 rounded-full ' + (state === 'synced' ? 'bg-emerald-500' : state === 'syncing' ? 'bg-amber-400 animate-pulse' : state === 'error' ? 'bg-rose-500' : 'bg-slate-400');
-      if (lbl) lbl.textContent = (state === 'synced' && lastCloudSyncText) ? `${label} · ${lastCloudSyncText}` : label;
+      if (lbl) lbl.textContent = label;
       if (adminBadge) adminBadge.textContent = gasWebhookUrl ? (label + (label.includes('待同步') ? '' : queueSuffix)) : '未設定雲端網址';
       if (alertBox && alertText) { if (cloudBlockedReason) { alertBox.classList.remove('hidden'); alertText.textContent = cloudBlockedReason; } else alertBox.classList.add('hidden'); }
       updatePendingQueueBadge();
@@ -1844,9 +1811,6 @@
 
         if (gasWebhookUrl && navigator.onLine) {
           await syncFromCloudNow(false);
-          renderAll();
-          showToast('目前無法完成雲端原子報名，已同步最新狀態，請稍後再試。', 'error');
-          return;
         }
         const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
         let added = 0, skippedDup = 0;
@@ -2169,7 +2133,6 @@
 
     function renderOverviewView() {
       const md = getCurrentMonthData(), dateSelect = document.getElementById('overview-date-filter');
-      syncSlotFilterOptions(document.getElementById('overview-slot-filter'), md.shifts);
       if (dateSelect && dateSelect.options.length <= 1) {
         Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
           const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; dateSelect.appendChild(opt);
@@ -2332,7 +2295,6 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const uniqueDateKeys = Array.from(new Set(md.shifts.map(s => s.dateKey)));
 
-      syncSlotFilterOptions(document.getElementById('admin-att-slot-filter'), md.shifts);
       ensureDateSelectOptions(document.getElementById('admin-att-date-filter'), uniqueDateKeys);
       const attDate = document.getElementById('admin-att-date-filter')?.value || 'ALL';
       const attStatus = document.getElementById('admin-att-status-filter')?.value || 'ALL';
@@ -2363,7 +2325,6 @@
         }).join('') || `<tr><td colspan="7" class="py-6 text-center text-slate-400">查無符合條件的出勤紀錄</td></tr>`;
       }
 
-      syncSlotFilterOptions(document.getElementById('admin-rec-slot-filter'), md.shifts);
       ensureDateSelectOptions(document.getElementById('admin-rec-date-filter'), uniqueDateKeys);
       const recDate = document.getElementById('admin-rec-date-filter')?.value || 'ALL';
       const recSlot = document.getElementById('admin-rec-slot-filter')?.value || 'ALL';
@@ -2454,11 +2415,7 @@
     function renderAll() {
       updateAdminNavButton(); updateCloudStatusUI(); syncStationLockUI(); renderNoticeBanner(); updateApplicantNameValidationUI();
       const applicant = getApplicantFormData(); updateDuplicatePhoneAlert(applicant.phone);
-      if (activeTab === 'register') renderRegisterView();
-      else if (activeTab === 'overview') renderOverviewView();
-      else if (activeTab === 'attendance') renderAttendanceView();
-      else if (activeTab === 'admin') renderAdminView();
-      updateFloatingBar();
+      renderRegisterView(); renderAttendanceView(); renderOverviewView(); renderAdminView(); updateFloatingBar();
     }
 
     function handleAttendanceModifySelect(recordId, action, selectEl = null) {
@@ -2606,7 +2563,7 @@
       if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const headers = ['登記時間', '行者姓名', '手機號碼', '是否參與過', '日期與時段', '簽到時間', '簽退時間', '出席狀態', '簽到裝置', '操作角色', '核定時數', '備註'];
-      const escapeCsvRow = val => `"${sanitizeSpreadsheetCell(val).replace(/"/g, '""')}"`;
+      const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
       const rows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
         return [
@@ -2622,9 +2579,9 @@
           r.checkInRole || '',
           Number(r.approvedHours ?? 0),
           r.note || r.applicantNote || ''
-        ].map(escapeCsvRow).join(',');
+        ].map(escapeCsv).join(',');
       });
-      const csvContent = '\uFEFF' + [headers.map(escapeCsvRow).join(','), ...rows].join('\r\n');
+      const csvContent = '\uFEFF' + [headers.map(escapeCsv).join(','), ...rows].join('\r\n');
       const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url;
@@ -2639,7 +2596,7 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr><td>${escapeExcelCell(r.timestamp || '')}</td><td>${escapeExcelCell(r.volunteer || '')}</td><td>${escapeExcelCell(r.phone || '')}</td><td>${escapeExcelCell(r.emergencyContact || '')}</td><td>${escapeExcelCell(r.emergencyPhone || '')}</td><td>${escapeExcelCell(formatParticipatedSummary(r))}</td><td>${escapeExcelCell(s ? s.dateKey : '')}</td><td>${escapeExcelCell(s ? s.slotWindow : r.shiftId)}</td><td>${escapeExcelCell(r.applicantNote || r.note || '')}</td></tr>`;
+        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(r.emergencyContact || '')}</td><td>${escapeHtml(r.emergencyPhone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.dateKey : '')}</td><td>${escapeHtml(s ? s.slotWindow : r.shiftId)}</td><td>${escapeHtml(r.applicantNote || r.note || '')}</td></tr>`;
       }).join('');
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>緊急聯絡人</th><th>緊急聯絡電話</th><th>是否參與過</th><th>發心日期</th><th>時段</th><th>備註事項</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
@@ -2652,27 +2609,13 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr><td>${escapeExcelCell(r.timestamp || '')}</td><td>${escapeExcelCell(r.volunteer || '')}</td><td>${escapeExcelCell(r.phone || '')}</td><td>${escapeExcelCell(formatExcelCell = formatParticipatedSummary(r))}</td><td>${escapeExcelCell(s ? s.label : r.shiftId)}</td><td>${escapeExcelCell(r.attendance || 'PENDING')}</td><td>${escapeExcelCell(r.checkInStationId || '')}</td><td>${escapeExcelCell(r.checkInRole || '')}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeExcelCell(r.note || r.applicantNote || '')}</td></tr>`.replace('formatExcelCell = ','');
+        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.label : r.shiftId)}</td><td>${escapeHtml(r.attendance || 'PENDING')}</td><td>${escapeHtml(r.checkInStationId || '')}</td><td>${escapeHtml(r.checkInRole || '')}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeHtml(r.note || r.applicantNote || '')}</td></tr>`;
       }).join('');
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>是否參與過</th><th>日期與時段</th><th>出席狀態</th><th>簽到裝置</th><th>操作角色</th><th>核定時數</th><th>備註</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
       const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = `laha-congee-2027-${formatTodayDateKey()}.xls`; a.click(); URL.revokeObjectURL(url);
     }
 
-    function sanitizeSpreadsheetCell(value) {
-      const str = String(value ?? '');
-      const trimmedLeading = str.replace(/^[\u0000-\u001F\s]+/, '');
-      if (/^[=+\-@\t\r]/.test(trimmedLeading)) {
-        return `'${str}`;
-      }
-      return str;
-    }
-    function escapeCsv(val) {
-      return `"${sanitizeSpreadsheetCell(val).replace(/"/g, '""')}"`;
-    }
-    function escapeExcelCell(val) {
-      return escapeHtml(sanitizeSpreadsheetCell(val));
-    }
     function escapeHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
     function formatNowTimestamp() { const d = new Date(); return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
     function formatNowTimeOnly() { const d = new Date(); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
