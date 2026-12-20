@@ -1703,10 +1703,14 @@
         listEl.innerHTML = `<div class="text-xs text-slate-400 py-3 text-center rounded-xl border border-dashed border-slate-200">目前沒有報名完成提醒文字，可於上方新增。</div>`;
         return;
       }
+      const activeEl = document.activeElement;
+      const activeIdx = (activeEl && activeEl.dataset && activeEl.dataset.reminderIndex !== undefined)
+        ? Number(activeEl.dataset.reminderIndex) : -1;
+      const activeVal = activeIdx >= 0 ? activeEl.value : null;
       listEl.innerHTML = reminders.map((text, idx) => `
         <div class="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
           <span class="text-xs font-bold text-amber-900 w-6 text-center shrink-0">${idx + 1}.</span>
-          <input type="text" value="${escapeHtml(text)}" onchange="updatePostRegReminder(${idx}, this.value)" class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          <input type="text" data-reminder-index="${idx}" value="${escapeHtml(text)}" oninput="draftPostRegReminder(${idx}, this.value)" onchange="updatePostRegReminder(${idx}, this.value)" class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
           <button type="button" onclick="movePostRegReminder(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-40">↑</button>
           <button type="button" onclick="movePostRegReminder(${idx}, 1)" ${idx === reminders.length - 1 ? 'disabled' : ''} class="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-600 disabled:opacity-40">↓</button>
           <button type="button" onclick="deletePostRegReminder(${idx})" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">刪除</button>
@@ -1731,6 +1735,15 @@
       if (input) input.value = '';
       savePostRegRemindersState('已新增提醒文字');
     }
+    function draftPostRegReminder(index, value) {
+      if (!isAdminAuthenticated) return;
+      const list = getPostRegReminders();
+      if (index < 0 || index >= list.length) return;
+      list[index] = String(value ?? '');
+      appState.postRegReminders = list;
+      appState.postRegRemindersUpdatedTs = Date.now();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+    }
     function updatePostRegReminder(index, value) {
       if (!isAdminAuthenticated) return;
       const list = getPostRegReminders();
@@ -1740,11 +1753,21 @@
         list.splice(index, 1);
         appState.postRegReminders = list;
         savePostRegRemindersState('已移除空白提醒文字');
+        refreshVisibleSuccessReminders();
         return;
       }
       list[index] = trimmed;
       appState.postRegReminders = list;
       savePostRegRemindersState('已儲存修改的提醒文字');
+      refreshVisibleSuccessReminders();
+    }
+    function refreshVisibleSuccessReminders() {
+      const box = document.getElementById('registration-success-alert');
+      const listEl = document.getElementById('registration-success-reminders');
+      if (!box || box.classList.contains('hidden') || !listEl) return;
+      const reminders = getPostRegReminders();
+      listEl.innerHTML = reminders.map(r => `<li>${escapeHtml(r)}</li>`).join('');
+      listEl.classList.toggle('hidden', reminders.length === 0);
     }
     function movePostRegReminder(index, delta) {
       if (!isAdminAuthenticated) return;
@@ -1879,6 +1902,7 @@
           };
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
           renderAll();
+          refreshVisibleSuccessReminders();
           isApplyingRemoteState = false;
           if (showFeedback) showToast('已合併雲端最新資料（含刪除墓碑與紀錄時間戳）。', 'success');
         }
@@ -2578,6 +2602,7 @@
       if (!isAdminAuthenticated) return;
       syncStationLockUI();
       updatePendingQueueBadge();
+      renderPostRegRemindersAdmin();
       const urlInput = document.getElementById('gas-webhook-url');
       if (urlInput && document.activeElement !== urlInput) urlInput.value = gasWebhookUrl || '';
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
