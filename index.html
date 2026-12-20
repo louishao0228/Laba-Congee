@@ -43,9 +43,10 @@
       <div class="max-w-5xl mx-auto">
         <div class="relative w-full h-32 sm:h-48 md:h-56 bg-gradient-to-r from-stone-950 via-amber-950 to-stone-900 overflow-hidden">
           <img
-            src="./2020臘八粥_1920×550.jpg"
+            src="./2020臘八粥_1920×550.jpg?v=2027"
             alt="菩薩寺平安臘八粥"
             class="w-full h-full object-cover object-center"
+            loading="eager"
             onerror="this.style.display='none';"
           />
           <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/15"></div>
@@ -366,7 +367,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 class="text-base font-bold text-slate-800">Google 雲端硬碟連結與多人同步</h2>
-            <p class="text-xs text-slate-500">支援刪除墓碑（Tombstone）、紀錄級別合併、欄位級別時間戳、GAS 鎖定與 Token 驗證。</p>
+            <p class="text-xs text-slate-500">支援 GAS 權限鎖定（Token）、刪除墓碑（Tombstone）、紀錄級別合併與離線重試佇列。</p>
           </div>
           <span id="admin-cloud-status" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600 self-start sm:self-auto">未設定雲端網址</span>
         </div>
@@ -636,7 +637,7 @@
   <div id="admin-auth-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
       <h3 id="auth-modal-title" class="text-lg font-bold text-slate-800 mb-1">後台管理登入</h3>
-      <p class="text-xs text-slate-500 mb-4">請輸入管理密碼以進入後台（若已設定 GAS Token 驗證，將由雲端簽發短期憑證）。</p>
+      <p class="text-xs text-slate-500 mb-4">請輸入管理密碼以進入後台（若已連結 GAS，將由伺服器驗證並核發 Token）。</p>
       <form onsubmit="handleAuthSubmit(event)" class="space-y-3">
         <div id="old-password-group" class="hidden">
           <label for="old-admin-password" class="block text-xs font-semibold text-slate-600 mb-1">目前密碼</label>
@@ -716,8 +717,7 @@
 
   <script>
     const DEFAULT_GAS_WEBHOOK_URL = '';
-    // 若要啟用網址 ?gas= 白名單，填入允許的 GAS 部署 ID 清單（留空則僅在尚未設定時允許符合格式的 /exec）
-    const ALLOWED_GAS_DEPLOY_IDS = [];
+    const ALLOWED_GAS_DEPLOY_IDS = []; // 若要鎖定特定 GAS 部署 ID，填入如 ['AKfycbx...']
     const STORAGE_KEY = 'bodhi_laha_2027_v3';
     const DRAFT_KEY = 'bodhi_laha_2027_draft_v3';
     const CLOUD_CONFIG_KEY = 'bodhi_laha_2027_gas_url_v1';
@@ -782,20 +782,21 @@
       return escapeHtml(sanitizeSpreadsheetCell(val));
     }
 
-    function extractGasDeployId(url) {
+    function extractGasDeploymentId(url) {
       const m = String(url || '').match(/^https:\/\/script\.google\.com\/macros\/s\/([^/]+)\/exec(?:\?.*)?$/i);
       return m ? m[1] : '';
     }
 
     function validateGasUrl(url) {
-      const clean = String(url || '').trim();
-      if (!clean) return '尚未填寫 Google Apps Script 網址';
-      const deployId = extractGasDeployId(clean);
+      if (!url) return '尚未填寫 Google Apps Script 網址';
+      const deployId = extractGasDeploymentId(url);
       if (!deployId) {
         return '網址格式需為 https://script.google.com/macros/s/.../exec';
       }
-      if (ALLOWED_GAS_DEPLOY_IDS.length > 0 && !ALLOWED_GAS_DEPLOY_IDS.includes(deployId)) {
-        return '此 GAS 部署 ID 不在允許的白名單內';
+      if (Array.isArray(ALLOWED_GAS_DEPLOY_IDS) && ALLOWED_GAS_DEPLOY_IDS.length > 0) {
+        if (!ALLOWED_GAS_DEPLOY_IDS.includes(deployId)) {
+          return '此 GAS 部署 ID 不在允許白名單內';
+        }
       }
       return '';
     }
@@ -808,12 +809,15 @@
       return String((appState && appState.stationPinCode) || '').trim();
     }
 
-    function saveStationPinCode() {
+    async function saveStationPinCode() {
       if (!isAdminAuthenticated) return;
       const pin = (document.getElementById('station-pin-input')?.value || '').trim();
       appState.stationPinCode = pin;
       appState.stationPinUpdatedTs = Date.now();
-      saveState();
+      saveState(false);
+      if (gasWebhookUrl) {
+        await callAdminGasAction('set_station_pin', { pinCode: pin, updatedAt: appState.stationPinUpdatedTs });
+      }
       showToast(pin ? `已更新現場簽到碼（${pin}）` : '已停用現場簽到碼', 'success');
     }
 
@@ -829,7 +833,7 @@
 
     function savePendingQueue() {
       try {
-        localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue.slice(-25)));
+        localStorage.setItem(PENDING_QUEUE_KEY, JSON.stringify(pendingSyncQueue.slice(-30)));
       } catch (e) {}
       updatePendingQueueBadge();
     }
@@ -837,7 +841,6 @@
     function buildSanitizedCloudState(state) {
       const cloned = JSON.parse(JSON.stringify(state || {}));
       delete cloned.adminPassword;
-      delete cloned.adminPasswordHash;
       return cloned;
     }
 
@@ -859,12 +862,13 @@
       showToast(successMsg, 'success');
     }
 
-    function enqueuePendingAction(actionPayload) {
+    function enqueuePendingAction(action, payloadObj) {
       pendingSyncQueue.push({
         id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        action,
+        payload: payloadObj,
         createdAt: Date.now(),
-        attempts: 0,
-        payload: actionPayload
+        attempts: 0
       });
       savePendingQueue();
     }
@@ -890,22 +894,6 @@
         return id;
       } catch (e) {
         return 'STN-LOCAL';
-      }
-    }
-
-    function saveAdminToken(token) {
-      adminSessionToken = String(token || '');
-      try {
-        if (adminSessionToken) sessionStorage.setItem(ADMIN_TOKEN_KEY, adminSessionToken);
-        else sessionStorage.removeItem(ADMIN_TOKEN_KEY);
-      } catch (e) {}
-    }
-
-    function loadAdminToken() {
-      try {
-        adminSessionToken = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
-      } catch (e) {
-        adminSessionToken = '';
       }
     }
 
@@ -1008,32 +996,39 @@
       const count = targets.length;
       closeCheckinFormModal();
       saveState(false);
+      renderAll();
 
       if (gasWebhookUrl) {
-        const res = await postCloudAction({
-          action: 'station_checkin',
-          updatedAt: nowTs,
-          stationId: stationDeviceId,
-          pin: enteredPin,
-          token: adminSessionToken,
+        const res = await postGasJson('station_checkin', {
           recordIds: targetIds,
-          patch: {
+          pinCode: enteredPin,
+          stationId: stationDeviceId,
+          role: opRole,
+          checkInTime: nowTime,
+          uniformPickedUp: pickedUniform,
+          lunchMeal: wantLunch,
+          note: noteVal,
+          updatedAt: nowTs
+        });
+        if (!res) {
+          enqueuePendingAction('station_checkin', {
+            recordIds: targetIds,
+            pinCode: enteredPin,
+            stationId: stationDeviceId,
+            role: opRole,
             checkInTime: nowTime,
-            checkInStationId: stationDeviceId,
-            checkInRole: opRole,
-            attendance: 'PRESENT',
             uniformPickedUp: pickedUniform,
             lunchMeal: wantLunch,
-            note: noteVal
-          }
-        }, true);
-        if (res && res.ok === false && res.code === 'INVALID_PIN') {
-          showToast('雲端驗證現場簽到碼失敗。', 'error');
+            note: noteVal,
+            updatedAt: nowTs
+          });
+        } else if (res.ok === false) {
+          await syncFromCloudNow(false);
+          showToast(res.message || '雲端簽到驗證失敗', 'error');
           return;
         }
       }
 
-      renderAll();
       showToast(count > 1 ? `${volunteerName} 已完成全時段簽到（${count} 個時段，${nowTime}）` : `${volunteerName} 已完成簽到（${nowTime}）`, 'success');
     }
 
@@ -1128,31 +1123,37 @@
       const count = targets.length;
       closeCheckoutStatsModal();
       saveState(false);
+      renderAll();
 
       if (gasWebhookUrl) {
-        const res = await postCloudAction({
-          action: 'station_checkout',
-          updatedAt: nowTs,
-          stationId: stationDeviceId,
-          pin: enteredPin,
-          token: adminSessionToken,
+        const res = await postGasJson('station_checkout', {
           recordIds: targetIds,
-          patch: {
+          pinCode: enteredPin,
+          stationId: stationDeviceId,
+          role: opRole,
+          checkOutTime: nowTime,
+          uniformReturned: returnedUniform,
+          note: noteVal,
+          updatedAt: nowTs
+        });
+        if (!res) {
+          enqueuePendingAction('station_checkout', {
+            recordIds: targetIds,
+            pinCode: enteredPin,
+            stationId: stationDeviceId,
+            role: opRole,
             checkOutTime: nowTime,
-            checkOutStationId: stationDeviceId,
-            checkOutRole: opRole,
-            attendance: 'PRESENT',
             uniformReturned: returnedUniform,
-            note: noteVal
-          }
-        }, true);
-        if (res && res.ok === false && res.code === 'INVALID_PIN') {
-          showToast('雲端驗證現場簽到碼失敗。', 'error');
+            note: noteVal,
+            updatedAt: nowTs
+          });
+        } else if (res.ok === false) {
+          await syncFromCloudNow(false);
+          showToast(res.message || '雲端簽退驗證失敗', 'error');
           return;
         }
       }
 
-      renderAll();
       showToast(count > 1 ? `${volunteerName} 已完成全時段簽退（${count} 個時段，${nowTime}）` : `${volunteerName} 已完成簽退（${nowTime}）`, 'success');
     }
 
@@ -1211,22 +1212,8 @@
     function validateVolunteerName(name) {
       const val = String(name || '').trim();
       if (!val) return { ok: false, message: '請填寫行者姓名。' };
-      const hasChinese = /[\u3400-\u9FFF\uF900-\uFAFF]/.test(val);
-      const hasEnglish = /[A-Za-z]/.test(val);
-      if (hasChinese && hasEnglish) {
-        return { ok: false, message: '行者姓名不得中英文夾雜。' };
-      }
-      if (hasChinese) {
-        const isPureChinese = /^[\u3400-\u9FFF\uF900-\uFAFF·•・]{1,4}$/.test(val);
-        if (!isPureChinese) {
-          return { ok: false, message: '中文姓名限 4 個字以內且不可含英文或符號。' };
-        }
-        return { ok: true, message: '' };
-      }
-      const isPureEnglish = /^[A-Za-z][A-Za-z\s.'-]*$/.test(val);
-      if (!isPureEnglish) {
-        return { ok: false, message: '英文姓名僅限英文字母、空白、點或連字號。' };
-      }
+      if (/[\u0000-\u001F\u007F]/.test(val)) return { ok: false, message: '姓名不可包含控制字元。' };
+      if (val.length > 30) return { ok: false, message: '姓名長度不可超過 30 字。' };
       return { ok: true, message: '' };
     }
 
@@ -1294,17 +1281,20 @@
     function initApp() {
       stationDeviceId = getOrCreateStationDeviceId();
       loadPendingQueue();
-      loadAdminToken();
+      try {
+        adminSessionToken = sessionStorage.getItem(ADMIN_TOKEN_KEY) || '';
+      } catch (e) {}
 
       const params = new URLSearchParams(window.location.search);
+      const urlGas = (params.get('gas') || '').trim();
       const savedGas = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
-      const rawUrlGas = (params.get('gas') || '').trim();
-      const urlGasErr = rawUrlGas ? validateGasUrl(rawUrlGas) : '';
-      const acceptedUrlGas = (rawUrlGas && !urlGasErr && (!savedGas || ALLOWED_GAS_DEPLOY_IDS.length > 0)) ? rawUrlGas : '';
-      gasWebhookUrl = acceptedUrlGas || savedGas || DEFAULT_GAS_WEBHOOK_URL.trim();
-      if (acceptedUrlGas) localStorage.setItem(CLOUD_CONFIG_KEY, acceptedUrlGas);
-      if (rawUrlGas && urlGasErr) {
-        cloudBlockedReason = `網址參數 gas 已略過：${urlGasErr}`;
+      const candidateGas = urlGas || savedGas || DEFAULT_GAS_WEBHOOK_URL.trim();
+      if (candidateGas && !validateGasUrl(candidateGas)) {
+        gasWebhookUrl = candidateGas;
+        if (urlGas) localStorage.setItem(CLOUD_CONFIG_KEY, urlGas);
+      } else {
+        gasWebhookUrl = '';
+        if (urlGas) cloudBlockedReason = validateGasUrl(urlGas);
       }
 
       const urlStation = params.get('station');
@@ -1362,8 +1352,6 @@
 
       const records = (Array.isArray(monthObj.records) ? monthObj.records : []).map(r => ({
         ...r,
-        phone: normalizePhoneDigits(r && r.phone),
-        emergencyPhone: normalizePhoneDigits(r && r.emergencyPhone),
         updatedAt: Number(r && r.updatedAt ? r.updatedAt : 0)
       }));
 
@@ -1423,16 +1411,11 @@
       saveState(false);
     }
 
-    function saveState(shouldPushCloud = true) {
+    function saveState(shouldPushCloud = false) {
       if (!isApplyingRemoteState) appState.lastUpdatedAt = Date.now();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      if (shouldPushCloud && gasWebhookUrl && !isApplyingRemoteState && isAdminAuthenticated && adminSessionToken) {
-        postCloudAction({
-          action: 'admin_snapshot',
-          token: adminSessionToken,
-          updatedAt: Number(appState.lastUpdatedAt || Date.now()),
-          state: buildSanitizedCloudState(appState)
-        }, false);
+      if (shouldPushCloud && gasWebhookUrl && !isApplyingRemoteState && isAdminAuthenticated) {
+        pushStateToCloud(false, false);
       }
     }
 
@@ -1440,14 +1423,12 @@
     function getShiftBookedCount(md, shiftId) { return md.records.filter(r => r.shiftId === shiftId).length; }
     function isVolunteerBookedShift(md, shiftId, name, phone) {
       const cleanPhone = normalizePhoneDigits(phone);
-      const cleanName = String(name || '').trim();
-      if (!cleanName && !cleanPhone) return false;
-      return md.records.some(r => {
-        if (r.shiftId !== shiftId) return false;
-        const samePhone = cleanPhone && normalizePhoneDigits(r.phone) === cleanPhone;
-        const sameName = cleanName && (r.volunteer || '').trim() === cleanName && (!cleanPhone || normalizePhoneDigits(r.phone) === cleanPhone);
-        return Boolean(samePhone || sameName);
-      });
+      if (!cleanPhone && !name) return false;
+      return md.records.some(r =>
+        r.shiftId === shiftId &&
+        ((cleanPhone && normalizePhoneDigits(r.phone) === cleanPhone) ||
+         (!cleanPhone && name && r.volunteer === name))
+      );
     }
 
     function recordDeletionTombstone(recordId, deletedAt = Date.now()) {
@@ -1483,7 +1464,8 @@
         const l = lMap[ds.id] || ds;
         const rTs = Number(r.neededUpdatedAt || 0);
         const lTs = Number(l.neededUpdatedAt || 0);
-        const chosen = lTs > rTs ? l : r;
+        const useLocal = lTs > rTs;
+        const chosen = useLocal ? l : r;
         return {
           ...ds,
           needed: Math.max(0, Math.round(Number(chosen.needed ?? ds.needed))),
@@ -1501,12 +1483,12 @@
         if (tombTs > 0 && tombTs >= recTs) return;
         const existing = map.get(rec.id);
         if (!existing) {
-          map.set(rec.id, { ...rec, phone: normalizePhoneDigits(rec.phone), updatedAt: recTs });
+          map.set(rec.id, { ...rec, updatedAt: recTs });
           return;
         }
         const exTs = Number(existing.updatedAt || 0);
         if (recTs >= exTs) {
-          map.set(rec.id, { ...existing, ...rec, phone: normalizePhoneDigits(rec.phone), updatedAt: recTs });
+          map.set(rec.id, { ...existing, ...rec, updatedAt: recTs });
         }
       };
 
@@ -1524,9 +1506,9 @@
         : '';
       return {
         name: (document.getElementById('applicant-name')?.value || '').trim(),
-        phone: normalizePhoneDigits(document.getElementById('applicant-phone')?.value || ''),
+        phone: (document.getElementById('applicant-phone')?.value || '').trim(),
         emergencyContact: (document.getElementById('applicant-emergency-contact')?.value || '').trim(),
-        emergencyPhone: normalizePhoneDigits(document.getElementById('applicant-emergency-phone')?.value || ''),
+        emergencyPhone: (document.getElementById('applicant-emergency-phone')?.value || '').trim(),
         participated,
         participatedRoles,
         participatedOther,
@@ -1601,7 +1583,7 @@
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(applicant)); } catch (e) {}
       updateApplicantNameValidationUI();
       validateParticipatedRoles(applicant);
-      if (justSubmittedPhone && applicant.phone !== justSubmittedPhone) hideRegistrationSuccessAlert();
+      if (justSubmittedPhone && normalizePhoneDigits(applicant.phone) !== normalizePhoneDigits(justSubmittedPhone)) hideRegistrationSuccessAlert();
       updateDuplicatePhoneAlert(applicant.phone);
       if (activeTab === 'register') renderRegisterView();
       updateFloatingBar();
@@ -1637,7 +1619,7 @@
       const md = getCurrentMonthData();
       const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const matched = md.records.filter(r => normalizePhoneDigits(r.phone) === cleanPhone);
-      if (!matched.length || justSubmittedPhone === cleanPhone) { alertBox.classList.add('hidden'); return; }
+      if (!matched.length || normalizePhoneDigits(justSubmittedPhone) === cleanPhone) { alertBox.classList.add('hidden'); return; }
       const labels = matched.map(r => `${r.volunteer}（${shiftMap[r.shiftId]?.label || r.shiftId}）`);
       summaryEl.textContent = `已查到 ${matched.length} 筆登記：${labels.join('、')}。若為重複報名或需調整班次，可點選下方「自行修改／取消預約」。`;
       alertBox.classList.remove('hidden');
@@ -1684,14 +1666,16 @@
       } catch (e) { return await fetchCloudDataViaJsonp(targetUrl); }
     }
 
-    async function postCloudAction(payloadObj, queueOnNetworkError = true) {
+    async function postGasJson(action, extraPayload = {}) {
       if (!gasWebhookUrl) return null;
       const formatErr = validateGasUrl(gasWebhookUrl);
-      if (formatErr) { cloudBlockedReason = formatErr; updateCloudStatusUI('error', '網址格式錯誤'); return null; }
-
+      if (formatErr) return null;
       const formBody = new URLSearchParams();
-      formBody.append('payload', JSON.stringify(payloadObj));
-
+      formBody.append('payload', JSON.stringify({
+        action,
+        adminToken: adminSessionToken || '',
+        ...extraPayload
+      }));
       try {
         const res = await fetch(gasWebhookUrl, {
           method: 'POST',
@@ -1700,19 +1684,32 @@
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
           body: formBody.toString()
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        cloudBlockedReason = '';
-        setLastSyncedNow();
-        updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已同步');
-        return data;
-      } catch (err) {
-        if (queueOnNetworkError) {
-          enqueuePendingAction(payloadObj);
-          cloudBlockedReason = err && err.message ? err.message : '寫入受阻';
-          updateCloudStatusUI('error', `待同步 ${pendingSyncQueue.length}`);
+        if (data && data.code === 'UNAUTHORIZED') {
+          isAdminAuthenticated = false;
+          adminSessionToken = '';
+          try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) {}
+          updateAdminNavButton();
+          showToast('管理員權杖已失效，請重新登入。', 'error');
         }
+        return data;
+      } catch (e) {
         return null;
+      }
+    }
+
+    async function callAdminGasAction(action, payloadObj) {
+      if (!gasWebhookUrl || !isAdminAuthenticated) return;
+      const res = await postGasJson(action, payloadObj);
+      if (!res) {
+        enqueuePendingAction(action, payloadObj);
+        updateCloudStatusUI('error', `待同步 ${pendingSyncQueue.length}`);
+      } else if (res.ok === false) {
+        showToast(res.message || '雲端操作未通過驗證', 'error');
+      } else {
+        setLastSyncedNow();
+        updateCloudStatusUI('synced', '雲端已同步');
       }
     }
 
@@ -1756,9 +1753,9 @@
           localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
           renderAll();
           isApplyingRemoteState = false;
-          if (showFeedback) showToast('已合併雲端最新資料。', 'success');
+          setLastSyncedNow();
+          if (showFeedback) showToast('已合併雲端最新資料（含刪除墓碑與紀錄時間戳）。', 'success');
         }
-        setLastSyncedNow();
         updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已同步');
         return true;
       } catch (err) {
@@ -1768,6 +1765,35 @@
         if (showFeedback) showToast('雲端連線受限，已保留本機資料。', 'error');
         return false;
       }
+    }
+
+    async function pushStateToCloud(showFeedback = false, forceOverwrite = false) {
+      if (!gasWebhookUrl || isApplyingRemoteState || !isAdminAuthenticated) return false;
+      const formatErr = validateGasUrl(gasWebhookUrl);
+      if (formatErr) { cloudBlockedReason = formatErr; updateCloudStatusUI('error', '網址格式錯誤'); return false; }
+      updateCloudStatusUI('syncing', '寫入中...');
+      const ts = Number(appState.lastUpdatedAt || Date.now());
+      const safeState = buildSanitizedCloudState(appState);
+      const res = await postGasJson('admin_push_state', {
+        updatedAt: ts,
+        forceOverwrite: Boolean(forceOverwrite),
+        state: safeState
+      });
+      if (res && res.ok) {
+        cloudBlockedReason = '';
+        setLastSyncedNow();
+        updateCloudStatusUI('synced', pendingSyncQueue.length ? `待同步 ${pendingSyncQueue.length}` : '雲端已同步');
+        if (showFeedback) showToast('已上傳至 Google 雲端硬碟！', 'success');
+        return true;
+      }
+      enqueuePendingAction('admin_push_state', {
+        updatedAt: ts,
+        forceOverwrite: Boolean(forceOverwrite),
+        state: safeState
+      });
+      updateCloudStatusUI('error', `待同步 ${pendingSyncQueue.length}`);
+      if (showFeedback) showToast('雲端寫入受阻，已加入待同步佇列。', 'error');
+      return false;
     }
 
     async function flushPendingCloudQueue(showFeedback = false) {
@@ -1781,14 +1807,11 @@
       const remaining = [];
       try {
         for (const item of batch) {
-          const payload = item.payload || item;
-          if (payload && payload.state && payload.state.deletedRecords) {
-            payload.state.deletedRecords = mergeTombstones(payload.state.deletedRecords, appState.deletedRecords);
+          if (item.action === 'admin_push_state' && !isAdminAuthenticated) {
+            remaining.push(item);
+            continue;
           }
-          if (isAdminAuthenticated && adminSessionToken && payload && !payload.token) {
-            payload.token = adminSessionToken;
-          }
-          const res = await postCloudAction(payload, false);
+          const res = await postGasJson(item.action, item.payload || {});
           if (!res || res.ok === false) {
             item.attempts = Number(item.attempts || 0) + 1;
             remaining.push(item);
@@ -1805,6 +1828,7 @@
       }
     }
 
+    function stopCloudPolling() { if (cloudPollTimer) { clearTimeout(cloudPollTimer); cloudPollTimer = null; } }
     function scheduleNextCloudPoll() {
       stopCloudPolling();
       if (!gasWebhookUrl) return;
@@ -1818,26 +1842,45 @@
       }, cloudBackoffMs);
     }
 
-    function stopCloudPolling() { if (cloudPollTimer) { clearTimeout(cloudPollTimer); cloudPollTimer = null; } }
-
     function updateCloudStatusUI(state = null, label = null) {
-      const dot = document.getElementById('cloud-sync-dot'), lbl = document.getElementById('cloud-sync-label'), adminBadge = document.getElementById('admin-cloud-status'), alertBox = document.getElementById('cloud-blocked-alert'), alertText = document.getElementById('cloud-blocked-reason-text');
+      const dot = document.getElementById('cloud-sync-dot');
+      const lbl = document.getElementById('cloud-sync-label');
+      const adminBadge = document.getElementById('admin-cloud-status');
+      const alertBox = document.getElementById('cloud-blocked-alert');
+      const alertText = document.getElementById('cloud-blocked-reason-text');
       const queueSuffix = pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length}）` : '';
       const timeSuffix = lastCloudSyncText ? ` · ${lastCloudSyncText}` : '';
-      if (!state) { state = gasWebhookUrl ? 'synced' : 'local'; label = (gasWebhookUrl ? '雲端已連結' : '本機模式') + queueSuffix + timeSuffix; }
+      if (!state) {
+        state = gasWebhookUrl ? 'synced' : 'local';
+        label = (gasWebhookUrl ? '雲端已連結' : '本機模式') + queueSuffix + timeSuffix;
+      }
       if (dot) dot.className = 'w-2 h-2 rounded-full ' + (state === 'synced' ? 'bg-emerald-500' : state === 'syncing' ? 'bg-amber-400 animate-pulse' : state === 'error' ? 'bg-rose-500' : 'bg-slate-400');
       if (lbl) lbl.textContent = label;
-      if (adminBadge) adminBadge.textContent = gasWebhookUrl ? (label + timeSuffix) : '未設定雲端網址';
-      if (alertBox && alertText) { if (cloudBlockedReason) { alertBox.classList.remove('hidden'); alertText.textContent = cloudBlockedReason; } else alertBox.classList.add('hidden'); }
+      if (adminBadge) adminBadge.textContent = gasWebhookUrl ? (label + (label.includes('待同步') ? '' : queueSuffix)) : '未設定雲端網址';
+      if (alertBox && alertText) {
+        if (cloudBlockedReason) { alertBox.classList.remove('hidden'); alertText.textContent = cloudBlockedReason; }
+        else alertBox.classList.add('hidden');
+      }
       updatePendingQueueBadge();
     }
 
-    function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? `雲端同步運作中${lastCloudSyncText ? `（上次同步 ${lastCloudSyncText}）` : ''}` : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
+    function showCloudBlockedReason() {
+      showToast(
+        cloudBlockedReason || (gasWebhookUrl ? `雲端同步運作中${lastCloudSyncText ? `（上次：${lastCloudSyncText}）` : ''}` : '目前為本機模式，可至後台設定雲端網址'),
+        cloudBlockedReason ? 'error' : 'success'
+      );
+    }
+
     function saveCloudConfig() {
       if (!isAdminAuthenticated) return;
       const val = (document.getElementById('gas-webhook-url').value || '').trim();
       const err = val ? validateGasUrl(val) : '';
-      if (err) { showToast(err, 'error'); return; }
+      if (err) {
+        cloudBlockedReason = err;
+        updateCloudStatusUI('error', '網址格式錯誤');
+        showToast(err, 'error');
+        return;
+      }
       gasWebhookUrl = val;
       localStorage.setItem(CLOUD_CONFIG_KEY, val);
       cloudBlockedReason = '';
@@ -1846,22 +1889,16 @@
       scheduleNextCloudPoll();
       showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success');
     }
+
     async function testAndPushCloud() {
       if (!isAdminAuthenticated) return;
       saveCloudConfig();
       if (!gasWebhookUrl) return;
       appState.lastUpdatedAt = Date.now();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      const res = await postCloudAction({
-        action: 'admin_snapshot',
-        token: adminSessionToken,
-        forceOverwrite: true,
-        updatedAt: appState.lastUpdatedAt,
-        state: buildSanitizedCloudState(appState)
-      }, true);
-      if (res && res.ok) showToast('已上傳至 Google 雲端硬碟！', 'success');
-      else if (res && res.code === 'UNAUTHORIZED') showToast('Token 已過期，請重新登入後台。', 'error');
+      saveState(false);
+      await pushStateToCloud(true, true);
     }
+
     function copyShareLinkWithGas() {
       if (!isAdminAuthenticated) return;
       const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim();
@@ -1874,13 +1911,19 @@
     async function diagnoseCloudConnection() {
       const box = document.getElementById('cloud-diag-box');
       const target = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim();
-      box.classList.remove('hidden'); box.textContent = `目標網址：${target || '（未填寫）'}\n正在測試連線...`;
+      box.classList.remove('hidden');
+      box.textContent = `目標網址：${target || '（未填寫）'}\n正在測試連線...`;
       if (!target) return;
+      const err = validateGasUrl(target);
+      if (err) { box.textContent = `網址驗證失敗：${err}`; return; }
       try {
         const res = await readCloudPayload(target);
-        box.textContent = `連線成功！\n雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}\n待同步佇列：${pendingSyncQueue.length} 筆\nToken 狀態：${adminSessionToken ? '已持有' : '未登入'}`;
+        box.textContent = `連線成功！\n雲端更新時間：${res && res.updatedAt ? new Date(Number(res.updatedAt)).toLocaleString('zh-TW') : '尚無資料'}\n待同步佇列：${pendingSyncQueue.length} 筆`;
         showToast('雲端連線診斷成功！', 'success');
-      } catch (e) { box.textContent = `連線受限：${e.message}`; showToast('雲端連線受限。', 'error'); }
+      } catch (e) {
+        box.textContent = `連線受限：${e.message}`;
+        showToast('雲端連線受限。', 'error');
+      }
     }
 
     async function submitRegistration() {
@@ -1889,7 +1932,8 @@
       const nameCheck = validateVolunteerName(applicant.name);
       updateApplicantNameValidationUI();
       if (!nameCheck.ok) { showToast(nameCheck.message, 'error'); return; }
-      if (!applicant.phone) { showToast('請填寫手機號碼。', 'error'); return; }
+      const cleanPhone = normalizePhoneDigits(applicant.phone);
+      if (!cleanPhone || cleanPhone.length < 8) { showToast('請填寫正確的手機號碼。', 'error'); return; }
       if (!applicant.participated) { showToast('請選擇是否參與過。', 'error'); return; }
       const roleCheck = validateParticipatedRoles(applicant);
       if (!roleCheck.ok) { showToast(roleCheck.message, 'error'); return; }
@@ -1903,14 +1947,12 @@
         const timestamp = formatNowTimestamp();
 
         if (gasWebhookUrl && navigator.onLine) {
-          const atomicRes = await postCloudAction({
-            action: 'register',
+          const atomicRes = await postGasJson('register', {
             updatedAt: nowTs,
             timestamp,
-            applicant,
+            applicant: { ...applicant, phone: cleanPhone },
             shiftIds: targetIds
-          }, false);
-
+          });
           if (atomicRes && atomicRes.ok) {
             selectedShiftIds.clear();
             await syncFromCloudNow(false);
@@ -1920,9 +1962,9 @@
             if (added > 0) {
               if (skippedDup > 0 || skippedFull > 0) {
                 hideRegistrationSuccessAlert();
-                updateDuplicatePhoneAlert(applicant.phone);
+                updateDuplicatePhoneAlert(cleanPhone);
               } else {
-                justSubmittedPhone = applicant.phone;
+                justSubmittedPhone = cleanPhone;
                 showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
                 setApplicantFormData({});
                 localStorage.removeItem(DRAFT_KEY);
@@ -1932,49 +1974,40 @@
               const extraMsg = skippedFull > 0 ? `（${skippedFull} 個時段剛額滿已略過）` : '';
               showToast(`已完成報名！新增 ${added} 個護持時段${extraMsg}`, 'success');
             } else {
-              if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
+              if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(cleanPhone); }
               renderAll();
               showToast(skippedFull > 0 ? '所選時段已額滿，未能新增報名' : '所選時段已重複登記', 'error');
             }
             return;
           }
-
           if (atomicRes && atomicRes.ok === false) {
             await syncFromCloudNow(false);
-            renderAll();
-            showToast(atomicRes.message || '報名未成功，已更新最新名額。', 'error');
+            showToast(atomicRes.message || '報名未成功，請重新確認名額。', 'error');
             return;
           }
-
-          // 網路例外時才排入待同步佇列，不以本機舊快照覆蓋雲端
-          enqueuePendingAction({
-            action: 'register',
+          // 僅在網路/fetch 例外時才走本機暫存與離線佇列，不覆蓋雲端
+          enqueuePendingAction('register', {
             updatedAt: nowTs,
             timestamp,
-            applicant,
+            applicant: { ...applicant, phone: cleanPhone },
             shiftIds: targetIds
           });
-          selectedShiftIds.clear();
-          renderAll();
-          showToast('網路暫時中斷，已將報名請求加入待同步佇列，請稍後重試。', 'error');
-          return;
         }
 
-        // 純本機模式
         const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
         let added = 0, skippedDup = 0;
         targetIds.forEach(id => {
           const s = shiftMap[id];
           if (!s || getShiftBookedCount(md, id) >= s.needed) return;
-          if (isVolunteerBookedShift(md, id, applicant.name, applicant.phone)) {
+          if (isVolunteerBookedShift(md, id, applicant.name, cleanPhone)) {
             skippedDup++; return;
           }
           const recId = 'rec-' + nowTs + '-' + Math.random().toString(36).slice(2, 6);
           if (appState.deletedRecords && appState.deletedRecords[recId]) delete appState.deletedRecords[recId];
           md.records.push({
             id: recId,
-            shiftId: id, volunteer: applicant.name, phone: applicant.phone,
-            emergencyContact: applicant.emergencyContact, emergencyPhone: applicant.emergencyPhone,
+            shiftId: id, volunteer: applicant.name, phone: cleanPhone,
+            emergencyContact: applicant.emergencyContact, emergencyPhone: normalizePhoneDigits(applicant.emergencyPhone),
             participated: applicant.participated, participatedRoles: applicant.participatedRoles, participatedOther: applicant.participatedOther,
             applicantNote: applicant.note, timestamp, updatedAt: nowTs,
             attendance: 'PENDING', approvedHours: s.hours, note: '', uniformPickedUp: false, lunchMeal: false, uniformReturned: false
@@ -1984,14 +2017,14 @@
         selectedShiftIds.clear();
         if (added > 0) {
           saveState(false);
-          if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
+          if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(cleanPhone); }
           else {
-            justSubmittedPhone = applicant.phone;
-            showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
+            justSubmittedPhone = cleanPhone;
+            showRegistrationSuccessAlert(gasWebhookUrl ? `已暫存報名（${added} 個時段），將於連線後同步至雲端。` : `已完成報名！已登記 ${added} 個護持時段。`);
             setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY);
             document.getElementById('duplicate-phone-alert')?.classList.add('hidden');
           }
-        } else if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
+        } else if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(cleanPhone); }
         renderAll();
         showToast(added > 0 ? `已完成報名！新增 ${added} 個護持時段` : '所選時段已額滿或重複', added > 0 ? 'success' : 'error');
       } finally {
@@ -2017,16 +2050,25 @@
         recordDeletionTombstone(recordId, deletedAt);
         md.records = md.records.filter(r => r.id !== recordId);
         saveState(false);
+        renderAll();
         if (gasWebhookUrl) {
-          await postCloudAction({
-            action: 'volunteer_cancel',
+          const res = await postGasJson('volunteer_cancel', {
             recordId,
             phone: normalizePhoneDigits(rec.phone),
-            deletedAt,
-            token: adminSessionToken
-          }, true);
+            deletedAt
+          });
+          if (!res) {
+            enqueuePendingAction('volunteer_cancel', {
+              recordId,
+              phone: normalizePhoneDigits(rec.phone),
+              deletedAt
+            });
+          } else if (res.ok === false) {
+            await syncFromCloudNow(false);
+            showToast(res.message || '雲端取消失敗', 'error');
+            return;
+          }
         }
-        renderAll();
         showToast(`已取消 ${rec.volunteer} 的登記`, 'success');
       }, true);
     }
@@ -2036,7 +2078,7 @@
       if (!rec || rec.checkInTime || !canVolunteerManageRecord(rec)) { showToast('僅能修改本人的登記。', 'error'); return; }
       const currentShift = md.shifts.find(s => s.id === rec.shiftId);
       pendingEditRecordId = recordId;
-      document.getElementById('edit-record-subtitle').textContent = `行者：${rec.volunteer}（${maskPhoneNumber(rec.phone)}）`;
+      document.getElementById('edit-record-subtitle').textContent = `行者：${rec.volunteer}（${rec.phone || '無電話'}）`;
       document.getElementById('edit-record-hint').textContent = `目前時段：${currentShift ? currentShift.label : rec.shiftId}。`;
       document.getElementById('edit-record-shift-select').innerHTML = md.shifts.map(s => {
         const booked = md.records.filter(r => r.shiftId === s.id && r.id !== rec.id).length;
@@ -2055,35 +2097,38 @@
       const md = getCurrentMonthData(), rec = md.records.find(r => r.id === pendingEditRecordId);
       const oldShift = md.shifts.find(s => s.id === rec.shiftId), newShift = md.shifts.find(s => s.id === targetShiftId);
       if (!rec || !newShift || !canVolunteerManageRecord(rec)) { showToast('僅能修改本人的登記。', 'error'); return; }
-      const nowTs = Date.now();
       if (rec.shiftId !== targetShiftId) {
         const booked = md.records.filter(r => r.shiftId === targetShiftId && r.id !== rec.id).length;
         if (booked >= newShift.needed) { showToast('目標時段已額滿。', 'error'); return; }
         const oldHours = oldShift ? oldShift.hours : rec.approvedHours;
+        const nowTs = Date.now();
         rec.shiftId = targetShiftId;
         rec.updatedAt = nowTs;
         if (Number(rec.approvedHours) === Number(oldHours) || rec.approvedHours == null) rec.approvedHours = newShift.hours;
-      }
-      const recordId = rec.id;
-      closeEditRecordShiftModal();
-      saveState(false);
-      if (gasWebhookUrl) {
-        const res = await postCloudAction({
-          action: 'volunteer_move',
-          recordId,
-          phone: normalizePhoneDigits(rec.phone),
-          targetShiftId,
-          updatedAt: nowTs,
-          token: adminSessionToken
-        }, true);
-        if (res && res.ok === false) {
-          await syncFromCloudNow(false);
-          renderAll();
-          showToast(res.message || '修改未成功，已更新最新名額。', 'error');
-          return;
+        if (gasWebhookUrl) {
+          const res = await postGasJson('volunteer_move_shift', {
+            recordId: rec.id,
+            phone: normalizePhoneDigits(rec.phone),
+            targetShiftId,
+            approvedHours: rec.approvedHours,
+            updatedAt: nowTs
+          });
+          if (!res) {
+            enqueuePendingAction('volunteer_move_shift', {
+              recordId: rec.id,
+              phone: normalizePhoneDigits(rec.phone),
+              targetShiftId,
+              approvedHours: rec.approvedHours,
+              updatedAt: nowTs
+            });
+          } else if (res.ok === false) {
+            await syncFromCloudNow(false);
+            showToast(res.message || '雲端修改時段失敗', 'error');
+            return;
+          }
         }
       }
-      renderAll();
+      closeEditRecordShiftModal(); saveState(false); renderAll();
       showToast(`已更新 ${rec.volunteer} 的發心時段為 ${newShift.label}`, 'success');
     }
 
@@ -2117,6 +2162,7 @@
           ? 'tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition bg-white text-amber-800 shadow-2xs whitespace-nowrap touch-btn'
           : 'tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn';
       });
+      if (activeTab === 'register') renderRegisterView();
       if (activeTab === 'attendance') renderAttendanceView();
       if (activeTab === 'overview') renderOverviewView();
       if (activeTab === 'admin') renderAdminView();
@@ -2145,11 +2191,12 @@
       const totalHours = chosen.reduce((acc, s) => acc + Number(s.hours || 0), 0);
       const applicant = getApplicantFormData();
       const nameValid = validateVolunteerName(applicant.name).ok;
+      const phoneValid = normalizePhoneDigits(applicant.phone).length >= 8;
       const roleValid = applicant.participated !== '是' || (applicant.participatedRoles.length > 0 && (!applicant.participatedRoles.includes('其它') || Boolean(applicant.participatedOther)));
       countEl.textContent = `已選 ${chosen.length} 個時段`;
       hoursEl.textContent = `共 ${totalHours} 小時`;
       detailEl.textContent = chosen.length ? chosen.map(s => s.label).join('、') : '送出前請確認您勾選的日期與時段是否正確後再送出';
-      submitBtn.disabled = isSubmittingRegistration || !(chosen.length > 0 && nameValid && Boolean(applicant.phone) && Boolean(applicant.participated) && roleValid);
+      submitBtn.disabled = isSubmittingRegistration || !(chosen.length > 0 && nameValid && phoneValid && Boolean(applicant.participated) && roleValid);
     }
 
     function toggleOpenOnlyFilter() {
@@ -2251,7 +2298,7 @@
         const dateKey = shift ? shift.dateKey : 'OTHER';
         const key = `${dateKey}::${(r.volunteer || '').trim()}::${normalizePhoneDigits(r.phone)}`;
         if (!groupedMap.has(key)) {
-          groupedMap.set(key, { key, dateKey, datePrefix: shift ? shift.datePrefix : dateKey, volunteer: r.volunteer || '', phone: normalizePhoneDigits(r.phone), items: [] });
+          groupedMap.set(key, { key, dateKey, datePrefix: shift ? shift.datePrefix : dateKey, volunteer: r.volunteer || '', phone: r.phone || '', items: [] });
         }
         groupedMap.get(key).items.push({ record: r, shift });
       });
@@ -2325,12 +2372,13 @@
 
     function renderOverviewView() {
       const md = getCurrentMonthData(), dateSelect = document.getElementById('overview-date-filter');
-      syncSlotFilterOptions(document.getElementById('overview-slot-filter'), md.shifts);
       if (dateSelect && dateSelect.options.length <= 1) {
         Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
           const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; dateSelect.appendChild(opt);
         });
       }
+      syncSlotFilterOptions(document.getElementById('overview-slot-filter'), md.shifts);
+
       const selectedDate = dateSelect ? dateSelect.value : 'ALL';
       const selectedSlot = document.getElementById('overview-slot-filter')?.value || 'ALL';
       const kw = (document.getElementById('overview-keyword-filter')?.value || '').trim().toLowerCase();
@@ -2346,7 +2394,7 @@
       if (tbody) {
         tbody.innerHTML = filteredShifts.map(s => {
           const recs = md.records.filter(r => r.shiftId === s.id), rem = Math.max(0, s.needed - recs.length);
-          const namesHtml = recs.length ? recs.map(r => { const isMine = canVolunteerManageRecord(r); const phoneDisp = r.phone ? (isMine ? normalizePhoneDigits(r.phone) : maskPhoneNumber(r.phone)) : ''; return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs ${isMine ? 'bg-emerald-50 text-emerald-950 border border-emerald-300 font-semibold' : 'bg-amber-50 text-amber-950 border border-amber-200'} mr-1 mb-1">${escapeHtml(r.volunteer)}${phoneDisp ? ` / ${escapeHtml(phoneDisp)}` : ''}</span>`; }).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
+          const namesHtml = recs.length ? recs.map(r => { const isMine = canVolunteerManageRecord(r); const phoneDisp = r.phone ? (isMine ? r.phone : maskPhoneNumber(r.phone)) : ''; return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs ${isMine ? 'bg-emerald-50 text-emerald-950 border border-emerald-300 font-semibold' : 'bg-amber-50 text-amber-950 border border-amber-200'} mr-1 mb-1">${escapeHtml(r.volunteer)}${phoneDisp ? ` / ${escapeHtml(phoneDisp)}` : ''}</span>`; }).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
           const statusBadge = rem <= 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">已額滿</span>` : `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">尚需 ${rem} 人</span>`;
           const modifyHtml = recs.length
             ? `<button type="button" onclick="openSelfVerifyModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold transition whitespace-nowrap">我要修改</button>`
@@ -2436,7 +2484,7 @@
       if (submitBtn) submitBtn.classList.add('hidden');
       matchesEl.innerHTML = matched.map(r => {
         if (r.checkInTime) return `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 font-semibold">此筆登記已簽到，無法修改或取消。</div>`;
-        return `<div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-2"><span class="text-xs font-bold text-slate-800">${escapeHtml(r.volunteer)}（已驗證本人）</span><div class="flex items-center gap-1.5"><button type="button" onclick="chooseSelfAction('${r.id}', 'edit')" class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold">修改日期</button><button type="button" onclick="chooseSelfAction('${r.id}', 'cancel')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">取消登記</button></div></div>`;
+        return `<div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-2"><span class="text-xs font-bold text-slate-800">已驗證本人登記</span><div class="flex items-center gap-1.5"><button type="button" onclick="chooseSelfAction('${r.id}', 'edit')" class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold">修改日期</button><button type="button" onclick="chooseSelfAction('${r.id}', 'cancel')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">取消登記</button></div></div>`;
       }).join('');
       matchesEl.classList.remove('hidden');
     }
@@ -2485,10 +2533,8 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const uniqueDateKeys = Array.from(new Set(md.shifts.map(s => s.dateKey)));
 
-      syncSlotFilterOptions(document.getElementById('admin-att-slot-filter'), md.shifts);
-      syncSlotFilterOptions(document.getElementById('admin-rec-slot-filter'), md.shifts);
-
       ensureDateSelectOptions(document.getElementById('admin-att-date-filter'), uniqueDateKeys);
+      syncSlotFilterOptions(document.getElementById('admin-att-slot-filter'), md.shifts);
       const attDate = document.getElementById('admin-att-date-filter')?.value || 'ALL';
       const attStatus = document.getElementById('admin-att-status-filter')?.value || 'ALL';
       const attPart = document.getElementById('admin-att-participated-filter')?.value || 'ALL';
@@ -2519,6 +2565,7 @@
       }
 
       ensureDateSelectOptions(document.getElementById('admin-rec-date-filter'), uniqueDateKeys);
+      syncSlotFilterOptions(document.getElementById('admin-rec-slot-filter'), md.shifts);
       const recDate = document.getElementById('admin-rec-date-filter')?.value || 'ALL';
       const recSlot = document.getElementById('admin-rec-slot-filter')?.value || 'ALL';
       const recPart = document.getElementById('admin-rec-participated-filter')?.value || 'ALL';
@@ -2602,16 +2649,10 @@
       shift.needed = parsed;
       shift.neededUpdatedAt = nowTs;
       saveState(false);
-      if (gasWebhookUrl) {
-        await postCloudAction({
-          action: 'admin_quota',
-          token: adminSessionToken,
-          shiftId,
-          needed: parsed,
-          updatedAt: nowTs
-        }, true);
-      }
       renderAll();
+      if (gasWebhookUrl) {
+        await callAdminGasAction('admin_set_quota', { shiftId, needed: parsed, updatedAt: nowTs });
+      }
       showToast(`已更新 ${shift.label} 所需人數為 ${parsed} 人`, 'success');
     }
 
@@ -2636,18 +2677,17 @@
       if (isAdminAuthenticated) { switchTab('admin'); renderAdminView(); return; }
       authModalMode = 'login';
       document.getElementById('auth-modal-title').textContent = '後台管理登入';
-      document.getElementById('auth-submit-btn').textContent = '驗證登入';
       document.getElementById('old-password-group').classList.add('hidden');
       document.getElementById('confirm-password-group').classList.add('hidden');
       document.getElementById('admin-password-input').value = '';
       document.getElementById('auth-error-msg').classList.add('hidden');
       const m = document.getElementById('admin-auth-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+      setTimeout(() => document.getElementById('admin-password-input')?.focus(), 50);
     }
 
     function openChangePasswordModal() {
       authModalMode = 'change';
       document.getElementById('auth-modal-title').textContent = '修改管理密碼';
-      document.getElementById('auth-submit-btn').textContent = '更新密碼';
       document.getElementById('old-password-group').classList.remove('hidden');
       document.getElementById('confirm-password-group').classList.remove('hidden');
       document.getElementById('old-admin-password').value = '';
@@ -2655,67 +2695,79 @@
       document.getElementById('confirm-admin-password').value = '';
       document.getElementById('auth-error-msg').classList.add('hidden');
       const m = document.getElementById('admin-auth-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+      setTimeout(() => document.getElementById('old-admin-password')?.focus(), 50);
     }
 
     function closeAuthModal() { const m = document.getElementById('admin-auth-modal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); } }
 
     async function handleAuthSubmit(e) {
       e.preventDefault();
-      const errEl = document.getElementById('auth-error-msg'), pass = (document.getElementById('admin-password-input').value || '').trim();
+      const errEl = document.getElementById('auth-error-msg');
+      const pass = (document.getElementById('admin-password-input').value || '').trim();
+      const submitBtn = document.getElementById('auth-submit-btn');
+
       if (authModalMode === 'login') {
-        if (gasWebhookUrl && !validateGasUrl(gasWebhookUrl)) {
-          const authRes = await postCloudAction({ action: 'admin_login', password: pass }, false);
-          if (authRes && authRes.ok && authRes.token) {
-            saveAdminToken(authRes.token);
+        if (gasWebhookUrl) {
+          if (submitBtn) submitBtn.disabled = true;
+          const res = await postGasJson('admin_login', { password: pass });
+          if (submitBtn) submitBtn.disabled = false;
+          if (res && res.ok && res.token) {
             isAdminAuthenticated = true;
+            adminSessionToken = String(res.token);
+            try { sessionStorage.setItem(ADMIN_TOKEN_KEY, adminSessionToken); } catch (e) {}
             closeAuthModal();
             updateAdminNavButton();
             switchTab('admin');
+            await flushPendingCloudQueue(false);
+            await syncFromCloudNow(false);
             renderAll();
-            showToast('已透過 GAS 驗證登入管理員後台', 'success');
+            showToast('已透過伺服器驗證登入管理員後台', 'success');
             return;
           }
-          if (authRes && authRes.ok === false) {
-            errEl.textContent = authRes.message || '密碼錯誤，請重新輸入。';
-            errEl.classList.remove('hidden');
-            return;
-          }
+          errEl.textContent = (res && res.message) || '密碼錯誤或雲端驗證失敗。';
+          errEl.classList.remove('hidden');
+          return;
         }
+
         if (pass === (appState.adminPassword || DEFAULT_ADMIN_PASS)) {
           isAdminAuthenticated = true; closeAuthModal(); updateAdminNavButton(); switchTab('admin'); renderAll(); showToast('已登入管理員後台（本機模式）', 'success');
         } else { errEl.textContent = '密碼錯誤，請重新輸入。'; errEl.classList.remove('hidden'); }
         return;
       }
 
-      const oldPass = (document.getElementById('old-admin-password').value || '').trim(), confirmPass = (document.getElementById('confirm-admin-password').value || '').trim();
-      if (!pass || pass !== confirmPass) { errEl.textContent = '新密碼與確認密碼不一致。'; errEl.classList.remove('hidden'); return; }
-      if (gasWebhookUrl && adminSessionToken) {
-        const chRes = await postCloudAction({ action: 'admin_change_password', token: adminSessionToken, oldPassword: oldPass, newPassword: pass }, false);
-        if (chRes && chRes.ok) {
+      const oldPass = (document.getElementById('old-admin-password').value || '').trim();
+      const confirmPass = (document.getElementById('confirm-admin-password').value || '').trim();
+      if (!pass || pass.length < 4 || pass !== confirmPass) {
+        errEl.textContent = '新密碼需至少 4 字且與確認密碼一致。';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      if (gasWebhookUrl) {
+        const res = await postGasJson('admin_change_password', { oldPassword: oldPass, newPassword: pass });
+        if (res && res.ok) {
           closeAuthModal();
           showToast('已於雲端更新管理密碼', 'success');
           return;
         }
-        if (chRes && chRes.ok === false) {
-          errEl.textContent = chRes.message || '目前密碼不正確。';
-          errEl.classList.remove('hidden');
-          return;
-        }
+        errEl.textContent = (res && res.message) || '修改密碼失敗。';
+        errEl.classList.remove('hidden');
+        return;
       }
-      if (oldPass !== (appState.adminPassword || DEFAULT_ADMIN_PASS)) { errEl.textContent = '目前密碼不正確。'; errEl.classList.remove('hidden'); return; }
+
+      if (oldPass !== (appState.adminPassword || DEFAULT_ADMIN_PASS)) {
+        errEl.textContent = '目前密碼不正確。';
+        errEl.classList.remove('hidden');
+        return;
+      }
       appState.adminPassword = pass; saveState(false); closeAuthModal(); showToast('管理密碼已更新', 'success');
     }
 
-    async function logoutAdmin() {
-      if (gasWebhookUrl && adminSessionToken) {
-        await postCloudAction({ action: 'admin_logout', token: adminSessionToken }, false);
-      }
-      saveAdminToken('');
+    function logoutAdmin() {
       isAdminAuthenticated = false;
-      updateAdminNavButton();
-      renderAttendanceView();
-      switchTab('register');
-      showToast('已登出後台', 'success');
+      adminSessionToken = '';
+      try { sessionStorage.removeItem(ADMIN_TOKEN_KEY); } catch (e) {}
+      updateAdminNavButton(); renderAttendanceView(); switchTab('register'); showToast('已登出後台', 'success');
     }
 
     function updateAdminNavButton() {
@@ -2734,6 +2786,7 @@
         : 'px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-sm';
       btn.onclick = () => { const fn = pendingModalAction; closeModal(); if (typeof fn === 'function') fn(); };
       const m = document.getElementById('confirm-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+      setTimeout(() => btn.focus(), 50);
     }
 
     function closeModal() { pendingModalAction = null; const m = document.getElementById('confirm-modal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); } }
@@ -2748,23 +2801,20 @@
 
     async function saveResidentNotice() {
       if (!isAdminAuthenticated) return;
-      const text = (document.getElementById('resident-notice-textarea')?.value || '').trim() || DEFAULT_RESIDENT_NOTICE;
       const nowTs = Date.now();
-      const nowStr = formatNowTimestamp();
-      appState.residentNotice = text;
-      appState.residentNoticeUpdatedAt = nowStr;
+      const updatedAt = formatNowTimestamp();
+      appState.residentNotice = (document.getElementById('resident-notice-textarea')?.value || '').trim() || DEFAULT_RESIDENT_NOTICE;
+      appState.residentNoticeUpdatedAt = updatedAt;
       appState.residentNoticeUpdatedTs = nowTs;
       saveState(false);
-      if (gasWebhookUrl) {
-        await postCloudAction({
-          action: 'admin_notice',
-          token: adminSessionToken,
-          notice: text,
-          updatedAtStr: nowStr,
-          updatedAt: nowTs
-        }, true);
-      }
       renderNoticeBanner();
+      if (gasWebhookUrl) {
+        await callAdminGasAction('admin_set_notice', {
+          notice: appState.residentNotice,
+          updatedAt,
+          updatedTs: nowTs
+        });
+      }
       showToast('已更新並發布常住公告', 'success');
     }
 
@@ -2776,38 +2826,32 @@
       rec.attendance = value;
       rec.updatedAt = nowTs;
       saveState(false);
-      if (gasWebhookUrl) {
-        await postCloudAction({ action: 'admin_patch_record', token: adminSessionToken, recordId, updatedAt: nowTs, patch: { attendance: value } }, true);
-      }
       renderAdminView();
+      if (gasWebhookUrl) await callAdminGasAction('admin_patch_record', { recordId, patch: { attendance: value, updatedAt: nowTs } });
     }
 
     async function updateApprovedHours(recordId, value) {
       if (!isAdminAuthenticated) return;
       const rec = getCurrentMonthData().records.find(r => r.id === recordId);
       if (!rec) return;
-      const nowTs = Date.now();
       const hours = Math.max(0, Number(value || 0));
+      const nowTs = Date.now();
       rec.approvedHours = hours;
       rec.updatedAt = nowTs;
       saveState(false);
-      if (gasWebhookUrl) {
-        await postCloudAction({ action: 'admin_patch_record', token: adminSessionToken, recordId, updatedAt: nowTs, patch: { approvedHours: hours } }, true);
-      }
+      if (gasWebhookUrl) await callAdminGasAction('admin_patch_record', { recordId, patch: { approvedHours: hours, updatedAt: nowTs } });
     }
 
     async function updateAttendanceNote(recordId, value) {
       if (!isAdminAuthenticated) return;
       const rec = getCurrentMonthData().records.find(r => r.id === recordId);
       if (!rec) return;
-      const nowTs = Date.now();
       const note = (value || '').trim();
+      const nowTs = Date.now();
       rec.note = note;
       rec.updatedAt = nowTs;
       saveState(false);
-      if (gasWebhookUrl) {
-        await postCloudAction({ action: 'admin_patch_record', token: adminSessionToken, recordId, updatedAt: nowTs, patch: { note } }, true);
-      }
+      if (gasWebhookUrl) await callAdminGasAction('admin_patch_record', { recordId, patch: { note, updatedAt: nowTs } });
     }
 
     function deleteRecord(recordId) {
@@ -2818,10 +2862,8 @@
         recordDeletionTombstone(recordId, deletedAt);
         md.records = md.records.filter(r => r.id !== recordId);
         saveState(false);
-        if (gasWebhookUrl) {
-          await postCloudAction({ action: 'admin_delete_record', token: adminSessionToken, recordId, deletedAt }, true);
-        }
         renderAll();
+        if (gasWebhookUrl) await callAdminGasAction('admin_delete_record', { recordId, deletedAt });
         showToast('已刪除報名紀錄', 'success');
       }, true);
     }
@@ -2856,15 +2898,7 @@
               localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
               isApplyingRemoteState = false;
               renderAll();
-              if (gasWebhookUrl && adminSessionToken) {
-                await postCloudAction({
-                  action: 'admin_snapshot',
-                  token: adminSessionToken,
-                  forceOverwrite: true,
-                  updatedAt: appState.lastUpdatedAt,
-                  state: buildSanitizedCloudState(appState)
-                }, true);
-              }
+              if (gasWebhookUrl) await pushStateToCloud(false, true);
               showToast('已還原 JSON 系統備份！', 'success');
             },
             true
