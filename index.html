@@ -505,6 +505,7 @@
             <span id="record-count-badge" class="text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">共 0 筆</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="admin-rec-batch-delete-btn" onclick="deleteSelectedRecords()" disabled class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs transition">批次刪除已選（0）</button>
             <button type="button" onclick="exportRecordsExcel()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">下載報名明細 Excel（.xls）</button>
           </div>
         </div>
@@ -537,6 +538,9 @@
           <table class="w-full text-left border-collapse">
             <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
               <tr>
+                <th class="py-3 px-3 w-10 text-center">
+                  <input type="checkbox" id="admin-rec-select-all" onchange="toggleSelectAllAdminRecords(this.checked)" title="全選/取消全選目前篩選結果" class="w-4 h-4 accent-rose-600 rounded cursor-pointer" />
+                </th>
                 <th class="py-3 px-4 font-bold">時間</th>
                 <th class="py-3 px-4 font-bold">行者 / 手機</th>
                 <th class="py-3 px-4 font-bold">緊急聯絡</th>
@@ -837,6 +841,7 @@
       '護持期間請配合常住與組長引導，並留意個人保暖與飲水。'
     ];
     let pendingEditProfileRecordId = null;
+    let selectedAdminRecordIds = new Set();
 
     let appState = null;
     let selectedShiftIds = new Set();
@@ -2660,13 +2665,17 @@
       const recSummary = document.getElementById('admin-rec-filter-summary');
       if (recSummary) recSummary.textContent = `顯示 ${filteredRec.length} / ${md.records.length} 筆`;
 
+      const validIds = new Set(md.records.map(r => r.id));
+      Array.from(selectedAdminRecordIds).forEach(id => { if (!validIds.has(id)) selectedAdminRecordIds.delete(id); });
       const recBody = document.getElementById('admin-records-body');
       if (recBody) {
         recBody.innerHTML = filteredRec.map(r => {
           const s = shiftMap[r.shiftId], emerg = [r.emergencyContact, r.emergencyPhone].filter(Boolean).join(' / ') || '-';
-          return `<tr><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-500">${escapeHtml(r.timestamp || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap"><div class="font-bold text-slate-900">${escapeHtml(r.volunteer)}</div><div class="text-xs text-slate-500">${escapeHtml(r.phone || '-')}</div></td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-600">${escapeHtml(emerg)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center text-xs font-semibold">${escapeHtml(r.participated || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s ? s.label : r.shiftId)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center space-x-1.5"><button type="button" onclick="openAdminEditProfileModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold">修改資料</button><button type="button" onclick="openVolunteerEditShiftModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">修改日期</button><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">刪除</button></td></tr>`;
-        }).join('') || `<tr><td colspan="6" class="py-6 text-center text-slate-400">查無符合條件的報名紀錄</td></tr>`;
+          const checked = selectedAdminRecordIds.has(r.id) ? 'checked' : '';
+          return `<tr><td class="py-2.5 px-3 text-center"><input type="checkbox" ${checked} onchange="toggleAdminRecordSelection('${r.id}', this.checked)" class="w-4 h-4 accent-rose-600 rounded cursor-pointer" /></td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-500">${escapeHtml(r.timestamp || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap"><div class="font-bold text-slate-900">${escapeHtml(r.volunteer)}</div><div class="text-xs text-slate-500">${escapeHtml(r.phone || '-')}</div></td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-600">${escapeHtml(emerg)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center text-xs font-semibold">${escapeHtml(r.participated || '-')}</td><td class="py-2.5 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s ? s.label : r.shiftId)}</td><td class="py-2.5 px-4 whitespace-nowrap text-center space-x-1.5"><button type="button" onclick="openAdminEditProfileModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-900 text-xs font-bold">修改資料</button><button type="button" onclick="openVolunteerEditShiftModal('${r.id}')" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold">修改日期</button><button type="button" onclick="deleteRecord('${r.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">刪除</button></td></tr>`;
+        }).join('') || `<tr><td colspan="7" class="py-6 text-center text-slate-400">查無符合條件的報名紀錄</td></tr>`;
       }
+      syncAdminRecordsBatchUI(filteredRec);
 
       const quotaDateFilter = document.getElementById('admin-quota-date-filter');
       if (quotaDateFilter && quotaDateFilter.options.length <= 1) {
@@ -2815,12 +2824,84 @@
     function setRecordAttendance(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.attendance = value; rec.updatedAt = Date.now(); saveState(); renderAdminView(); } }
     function updateApprovedHours(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.approvedHours = Math.max(0, Number(value || 0)); rec.updatedAt = Date.now(); saveState(); } }
     function updateAttendanceNote(recordId, value) { if (!isAdminAuthenticated) return; const rec = getCurrentMonthData().records.find(r => r.id === recordId); if (rec) { rec.note = (value || '').trim(); rec.updatedAt = Date.now(); saveState(); } }
+    function getFilteredAdminRecords() {
+      const md = getCurrentMonthData();
+      const shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const recDate = document.getElementById('admin-rec-date-filter')?.value || 'ALL';
+      const recSlot = document.getElementById('admin-rec-slot-filter')?.value || 'ALL';
+      const recPart = document.getElementById('admin-rec-participated-filter')?.value || 'ALL';
+      const recKw = (document.getElementById('admin-rec-keyword')?.value || '').trim().toLowerCase();
+      return md.records.filter(r => {
+        const s = shiftMap[r.shiftId];
+        if (recDate !== 'ALL' && (!s || s.dateKey !== recDate)) return false;
+        if (recSlot !== 'ALL' && (!s || s.slotWindow !== recSlot)) return false;
+        if (recPart !== 'ALL' && (r.participated || '') !== recPart) return false;
+        if (recKw) {
+          const hay = [r.volunteer, r.phone, r.emergencyContact, r.emergencyPhone, r.applicantNote, r.note, s ? s.label : r.shiftId].join(' ').toLowerCase();
+          if (!hay.includes(recKw)) return false;
+        }
+        return true;
+      });
+    }
+    function syncAdminRecordsBatchUI(filteredRec = null) {
+      const list = Array.isArray(filteredRec) ? filteredRec : getFilteredAdminRecords();
+      const btn = document.getElementById('admin-rec-batch-delete-btn');
+      const selectAll = document.getElementById('admin-rec-select-all');
+      const visibleIds = list.map(r => r.id);
+      const selectedVisibleCount = visibleIds.filter(id => selectedAdminRecordIds.has(id)).length;
+      const totalSelected = selectedAdminRecordIds.size;
+      if (btn) {
+        btn.textContent = `批次刪除已選（${totalSelected}）`;
+        btn.disabled = totalSelected === 0;
+      }
+      if (selectAll) {
+        selectAll.checked = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
+        selectAll.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < visibleIds.length;
+      }
+    }
+    function toggleAdminRecordSelection(recordId, checked) {
+      if (!recordId) return;
+      if (checked) selectedAdminRecordIds.add(recordId);
+      else selectedAdminRecordIds.delete(recordId);
+      syncAdminRecordsBatchUI();
+    }
+    function toggleSelectAllAdminRecords(checked) {
+      const list = getFilteredAdminRecords();
+      list.forEach(r => {
+        if (checked) selectedAdminRecordIds.add(r.id);
+        else selectedAdminRecordIds.delete(r.id);
+      });
+      renderAdminView();
+    }
+    function deleteSelectedRecords() {
+      if (!isAdminAuthenticated) return;
+      const ids = Array.from(selectedAdminRecordIds);
+      if (!ids.length) { showToast('請先勾選要刪除的報名紀錄。', 'error'); return; }
+      openModal(
+        '批次刪除報名紀錄',
+        `確定要刪除已勾選的 ${ids.length} 筆報名紀錄嗎？刪除後名額將釋出，且會同步寫入刪除墓碑。`,
+        () => {
+          const md = getCurrentMonthData();
+          const nowTs = Date.now();
+          const idSet = new Set(ids);
+          const beforeCount = md.records.length;
+          ids.forEach(id => recordDeletionTombstone(id, nowTs));
+          md.records = md.records.filter(r => !idSet.has(r.id));
+          const deletedCount = beforeCount - md.records.length;
+          selectedAdminRecordIds.clear();
+          saveState();
+          renderAll();
+          showToast(`已刪除 ${deletedCount} 筆報名紀錄`, 'success');
+        }
+      );
+    }
     function deleteRecord(recordId) {
       if (!isAdminAuthenticated) return;
       openModal('刪除報名紀錄', '確定要刪除此筆報名紀錄嗎？刪除後名額將釋出。', () => {
         const md = getCurrentMonthData();
         recordDeletionTombstone(recordId, Date.now());
         md.records = md.records.filter(r => r.id !== recordId);
+        selectedAdminRecordIds.delete(recordId);
         saveState(); renderAll(); showToast('已刪除報名紀錄', 'success');
       });
     }
