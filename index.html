@@ -72,7 +72,7 @@
             id="cloud-sync-pill"
             onclick="showCloudBlockedReason()"
             title="點擊查看雲端連線狀態說明"
-            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200/70 transition shrink-0"
+            class="hidden items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200 hover:bg-slate-200/70 transition shrink-0"
           >
             <span id="cloud-sync-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
             <span id="cloud-sync-label">本機模式</span>
@@ -158,7 +158,7 @@
           </div>
           <div>
             <label for="applicant-phone" class="block text-xs font-bold text-slate-700 mb-1">手機號碼 <span class="text-rose-500">*</span></label>
-            <input id="applicant-phone" type="tel" inputmode="numeric" maxlength="10" pattern="\d{10}" placeholder="例如：0912345678（10碼數字）" oninput="handleApplicantInputChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <input id="applicant-phone" type="tel" inputmode="numeric" maxlength="10" pattern="09\d{8}" placeholder="例如：0912345678（09開頭10碼數字）" oninput="sanitizePhoneInput(this); handleApplicantInputChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
             <p id="applicant-phone-error" class="hidden text-[11px] font-semibold text-rose-600 mt-1"></p>
           </div>
           <div>
@@ -167,7 +167,7 @@
           </div>
           <div>
             <label for="applicant-emergency-phone" class="block text-xs font-bold text-slate-700 mb-1">緊急聯絡人手機號碼（選填）</label>
-            <input id="applicant-emergency-phone" type="tel" inputmode="numeric" maxlength="10" pattern="\d{10}" placeholder="例如：0987654321（10碼數字）" oninput="handleApplicantInputChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <input id="applicant-emergency-phone" type="tel" inputmode="numeric" maxlength="10" pattern="09\d{8}" placeholder="例如：0987654321（09開頭10碼數字）" oninput="sanitizePhoneInput(this); handleApplicantInputChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
             <p id="applicant-emergency-phone-error" class="hidden text-[11px] font-semibold text-rose-600 mt-1"></p>
           </div>
         </div>
@@ -265,8 +265,13 @@
             </select>
           </div>
           <div>
-            <label for="overview-keyword-filter" class="block text-xs font-bold text-slate-700 mb-1">姓名 / 手機號碼搜尋</label>
-            <input id="overview-keyword-filter" type="text" placeholder="輸入行者姓名或手機號碼" oninput="renderOverviewView()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            <label for="overview-keyword-filter" class="block text-xs font-bold text-slate-700 mb-1">姓名 / 手機號碼搜尋（需完整相符）</label>
+            <div class="flex items-center gap-2">
+              <input id="overview-keyword-filter" type="text" placeholder="輸入完整姓名或 09 開頭 10 碼手機" onkeydown="if(event.key==='Enter'){event.preventDefault();executeOverviewSearch();}" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              <button type="button" onclick="executeOverviewSearch()" class="px-3.5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0 transition">搜尋</button>
+              <button type="button" id="overview-clear-search-btn" onclick="clearOverviewSearch()" class="hidden px-2.5 py-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-600 text-xs font-bold shrink-0 transition">清除</button>
+            </div>
+            <p id="overview-search-hint" class="text-[11px] text-slate-500 mt-1">請輸入完整姓名或完整手機號碼後按「搜尋」。</p>
           </div>
         </div>
 
@@ -1247,14 +1252,19 @@
       return { ok: true, message: '' };
     }
 
+    function sanitizePhoneInput(inputEl) {
+      if (!inputEl) return;
+      const cleaned = String(inputEl.value || '').replace(/\D/g, '').slice(0, 10);
+      if (inputEl.value !== cleaned) inputEl.value = cleaned;
+    }
     function validateExact10DigitsPhone(phone, { required = false, label = '手機號碼' } = {}) {
       const raw = String(phone || '').trim();
       if (!raw) {
-        if (required) return { ok: false, message: `請填寫${label}（須為 10 個數字）。` };
+        if (required) return { ok: false, message: `請填寫${label}（須為 09 開頭 10 碼數字）。` };
         return { ok: true, message: '' };
       }
-      if (!/^\d{10}$/.test(raw)) {
-        return { ok: false, message: `${label}必須為 10 個數字（不可含空白或符號）。` };
+      if (!/^09\d{8}$/.test(raw)) {
+        return { ok: false, message: `${label}須為台灣手機 09 開頭 10 碼數字（不可含空白或「-」等符號）。` };
       }
       return { ok: true, message: '' };
     }
@@ -1794,11 +1804,37 @@
       savePostRegRemindersState('已刪除提醒文字');
     }
 
+    let submittedOverviewQuery = '';
+    function executeOverviewSearch() {
+      const kwInput = document.getElementById('overview-keyword-filter');
+      const raw = (kwInput?.value || '').trim();
+      if (!raw) {
+        submittedOverviewQuery = '';
+        showToast('請輸入完整姓名或手機號碼後再按搜尋。', 'error');
+        renderOverviewView();
+        return;
+      }
+      submittedOverviewQuery = raw;
+      renderOverviewView();
+    }
+    function clearOverviewSearch() {
+      submittedOverviewQuery = '';
+      const kwInput = document.getElementById('overview-keyword-filter');
+      if (kwInput) kwInput.value = '';
+      renderOverviewView();
+    }
     function openSelfManageFromPhone() {
       const phone = (document.getElementById('applicant-phone')?.value || '').trim();
+      const clean = normalizePhoneDigits(phone);
+      if (/^09\d{8}$/.test(clean)) {
+        const md = getCurrentMonthData();
+        md.records.filter(r => normalizePhoneDigits(r.phone) === clean).forEach(r => addVerifiedRecordId(r.id));
+      }
       switchTab('overview');
       const kwInput = document.getElementById('overview-keyword-filter');
-      if (kwInput) { kwInput.value = phone; renderOverviewView(); }
+      if (kwInput) kwInput.value = phone;
+      submittedOverviewQuery = phone;
+      renderOverviewView();
     }
 
     function updateDuplicatePhoneAlert(phone) {
@@ -2159,6 +2195,7 @@
         const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
         if (!rec || rec.checkInTime || !canVolunteerManageRecord(rec)) return;
         recordDeletionTombstone(recordId, Date.now());
+        removeVerifiedRecordId(recordId);
         md.records = md.records.filter(r => r.id !== recordId);
         saveState(); renderAll(); showToast(`已取消 ${rec.volunteer} 的登記`, 'success');
       });
@@ -2438,19 +2475,34 @@
       }
       const selectedDate = dateSelect ? dateSelect.value : 'ALL';
       const selectedSlot = document.getElementById('overview-slot-filter')?.value || 'ALL';
-      const kw = (document.getElementById('overview-keyword-filter')?.value || '').trim().toLowerCase();
+      const query = submittedOverviewQuery.trim();
+      const queryLower = query.toLowerCase();
+      const queryDigits = normalizePhoneDigits(query);
+      const isPhoneQuery = /^09\d{8}$/.test(queryDigits) && query === queryDigits;
+      const clearBtn = document.getElementById('overview-clear-search-btn');
+      const hintEl = document.getElementById('overview-search-hint');
+      if (clearBtn) clearBtn.classList.toggle('hidden', !query);
+      if (hintEl) {
+        hintEl.textContent = query
+          ? `目前搜尋條件（完全相符）：「${query}」`
+          : '請輸入完整姓名或 09 開頭 10 碼手機號碼後按「搜尋」。';
+      }
       const filteredShifts = md.shifts.filter(s => {
         if (selectedDate !== 'ALL' && s.dateKey !== selectedDate) return false;
         if (selectedSlot !== 'ALL' && s.slotWindow !== selectedSlot) return false;
-        if (!kw) return true;
+        if (!query) return true;
         const recs = md.records.filter(r => r.shiftId === s.id);
-        return s.label.toLowerCase().includes(kw) || recs.some(r => (r.volunteer || '').toLowerCase().includes(kw) || (r.phone || '').toLowerCase().includes(kw));
+        return recs.some(r => {
+          const nameMatch = (r.volunteer || '').trim().toLowerCase() === queryLower;
+          const phoneMatch = isPhoneQuery && normalizePhoneDigits(r.phone) === queryDigits;
+          return nameMatch || phoneMatch;
+        });
       });
       const tbody = document.getElementById('overview-table-body');
       if (tbody) {
         tbody.innerHTML = filteredShifts.map(s => {
           const recs = md.records.filter(r => r.shiftId === s.id), rem = Math.max(0, s.needed - recs.length);
-          const namesHtml = recs.length ? recs.map(r => { const isMine = canDisplayFullRecordPii(r); const nameDisp = isMine ? r.volunteer : maskVolunteerName(r.volunteer); const phoneDisp = r.phone ? (isMine ? r.phone : maskPhoneNumber(r.phone)) : ''; return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs ${isMine ? 'bg-emerald-50 text-emerald-950 border border-emerald-300 font-semibold' : 'bg-amber-50 text-amber-950 border border-amber-200'} mr-1 mb-1">${escapeHtml(nameDisp)}${phoneDisp ? ` / ${escapeHtml(phoneDisp)}` : ''}</span>`; }).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
+          const namesHtml = recs.length ? recs.map(r => { const showFull = canDisplayFullRecordPii(r); const nameDisp = showFull ? r.volunteer : maskVolunteerName(r.volunteer); const phoneDisp = r.phone ? (showFull ? r.phone : maskPhoneNumber(r.phone)) : ''; return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs ${showFull ? 'bg-emerald-50 text-emerald-950 border border-emerald-300 font-semibold' : 'bg-amber-50 text-amber-950 border border-amber-200'} mr-1 mb-1">${escapeHtml(nameDisp)}${phoneDisp ? ` / ${escapeHtml(phoneDisp)}` : ''}</span>`; }).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
           const statusBadge = rem <= 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">已額滿</span>` : `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">尚需 ${rem} 人</span>`;
           const modifyHtml = recs.length
             ? `<button type="button" onclick="openSelfVerifyModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold transition whitespace-nowrap">我要修改</button>`
@@ -2481,7 +2533,7 @@
       }).join('')}</div>`).join('')}</div></div>`;
     }
 
-    const SELF_PHONE_AUTH_KEY = 'bodhi_laha_2027_self_phone_v1';
+    const SELF_VERIFIED_RECORDS_KEY = 'bodhi_laha_2027_self_verified_ids_v1';
     let pendingVerifyShiftId = null;
 
     function normalizePhoneDigits(phone) { return String(phone || '').replace(/\D/g, ''); }
@@ -2498,26 +2550,38 @@
       if (chars.length === 3) return `${chars[0]}○${chars[2]}`;
       return `${chars[0]}${'○'.repeat(chars.length - 2)}${chars[chars.length - 1]}`;
     }
-    function getVerifiedSelfPhone() {
-      try { return normalizePhoneDigits(sessionStorage.getItem(SELF_PHONE_AUTH_KEY) || ''); } catch (e) { return ''; }
-    }
-    function setVerifiedSelfPhone(phone) {
+    function getVerifiedRecordIds() {
       try {
-        const clean = normalizePhoneDigits(phone);
-        if (clean) sessionStorage.setItem(SELF_PHONE_AUTH_KEY, clean);
-        else sessionStorage.removeItem(SELF_PHONE_AUTH_KEY);
+        const raw = sessionStorage.getItem(SELF_VERIFIED_RECORDS_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+      } catch (e) { return new Set(); }
+    }
+    function addVerifiedRecordId(recordId) {
+      if (!recordId) return;
+      try {
+        const set = getVerifiedRecordIds();
+        set.add(String(recordId));
+        sessionStorage.setItem(SELF_VERIFIED_RECORDS_KEY, JSON.stringify(Array.from(set)));
+      } catch (e) {}
+    }
+    function removeVerifiedRecordId(recordId) {
+      if (!recordId) return;
+      try {
+        const set = getVerifiedRecordIds();
+        set.delete(String(recordId));
+        sessionStorage.setItem(SELF_VERIFIED_RECORDS_KEY, JSON.stringify(Array.from(set)));
       } catch (e) {}
     }
     function canAdminManageRecord(rec) {
       return Boolean(rec && isAdminAuthenticated);
     }
     function isSelfVerifiedRecord(rec) {
-      if (!rec) return false;
-      const verified = getVerifiedSelfPhone();
-      return Boolean(verified && normalizePhoneDigits(rec.phone) === verified);
+      if (!rec || !rec.id) return false;
+      return getVerifiedRecordIds().has(String(rec.id));
     }
     function canDisplayFullRecordPii(rec) {
-      return Boolean(rec && (isAdminAuthenticated || isSelfVerifiedRecord(rec)));
+      return Boolean(rec && isAdminAuthenticated);
     }
     function canVolunteerManageRecord(rec) {
       if (!rec) return false;
@@ -2532,14 +2596,13 @@
       const errEl = document.getElementById('self-verify-error');
       const matchesEl = document.getElementById('self-verify-matches');
       const submitBtn = document.getElementById('self-verify-submit-btn');
-      if (subtitle) subtitle.textContent = shift ? `時段：${shift.label}。請輸入您的手機號碼驗證身分。` : '請輸入您報名時填寫的手機號碼。';
+      if (subtitle) subtitle.textContent = shift ? `時段：${shift.label}。請輸入您報名時填寫的完整手機號碼（09 開頭 10 碼）驗證身分。` : '請輸入您報名時填寫的完整手機號碼。';
       if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
       if (matchesEl) { matchesEl.classList.add('hidden'); matchesEl.innerHTML = ''; }
       if (submitBtn) submitBtn.classList.remove('hidden');
-      if (input) input.value = getVerifiedSelfPhone() || '';
+      if (input) input.value = '';
       const m = document.getElementById('self-verify-modal'); m.classList.remove('hidden'); m.classList.add('flex');
       setTimeout(() => input && input.focus(), 50);
-      if (input && input.value.trim()) renderSelfVerifyMatches(normalizePhoneDigits(input.value), false);
     }
     function closeSelfVerifyModal() {
       pendingVerifyShiftId = null;
@@ -2555,11 +2618,11 @@
       const matched = md.records.filter(r => r.shiftId === pendingVerifyShiftId && normalizePhoneDigits(r.phone) === cleanPhone);
       if (!matched.length) {
         matchesEl.classList.add('hidden'); matchesEl.innerHTML = '';
-        if (showNotFound && errEl) { errEl.textContent = '此手機號碼在此時段查無登記紀錄。'; errEl.classList.remove('hidden'); }
+        if (showNotFound && errEl) { errEl.textContent = '手機號碼未通過驗證，此筆登記無法修改或取消。'; errEl.classList.remove('hidden'); }
         return;
       }
       if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
-      setVerifiedSelfPhone(cleanPhone);
+      matched.forEach(r => addVerifiedRecordId(r.id));
       if (submitBtn) submitBtn.classList.add('hidden');
       matchesEl.innerHTML = matched.map(r => {
         if (r.checkInTime) return `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 font-semibold">此筆登記已簽到，無法修改或取消。</div>`;
@@ -2572,7 +2635,10 @@
       const input = document.getElementById('self-modal-phone-input');
       const errEl = document.getElementById('self-verify-error');
       const clean = normalizePhoneDigits(input ? input.value : '');
-      if (!clean) { if (errEl) { errEl.textContent = '請輸入手機號碼。'; errEl.classList.remove('hidden'); } return; }
+      if (!/^09\d{8}$/.test(clean)) {
+        if (errEl) { errEl.textContent = '請輸入正確的台灣手機號碼（09 開頭 10 碼數字）。'; errEl.classList.remove('hidden'); }
+        return;
+      }
       renderSelfVerifyMatches(clean, true);
     }
     function chooseSelfAction(recordId, action) {
