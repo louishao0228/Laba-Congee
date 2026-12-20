@@ -88,7 +88,7 @@
         <button onclick="switchTab('overview')" id="tab-overview" class="tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn">
           查詢/修改登記
         </button>
-        <button onclick="switchTab('attendance')" id="tab-attendance" class="tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn">
+        <button onclick="switchTab('attendance')" id="tab-attendance" class="tab-btn hidden flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn">
           出勤記錄
         </button>
         <button onclick="handleAdminNavClick()" id="tab-admin" class="tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap inline-flex items-center justify-center gap-1.5 touch-btn">
@@ -1178,8 +1178,13 @@
         pill.classList.toggle('hidden', !isStationDeviceLocked);
         pill.classList.toggle('inline-flex', isStationDeviceLocked);
       }
+      const stationAllowed = canOperateAttendanceStation();
+      const attTab = document.getElementById('tab-attendance');
+      if (attTab) {
+        attTab.classList.toggle('hidden', !stationAllowed);
+      }
       if (lockBanner) {
-        lockBanner.classList.toggle('hidden', canOperateAttendanceStation());
+        lockBanner.classList.toggle('hidden', stationAllowed);
       }
       if (toggle) toggle.checked = Boolean(isStationDeviceLocked);
       if (toggleLabel) {
@@ -2186,15 +2191,18 @@
       const allowed = ['register', 'attendance', 'overview', 'admin'];
       activeTab = allowed.includes(tab) ? tab : 'register';
       if (activeTab === 'admin' && !isAdminAuthenticated) activeTab = 'register';
+      if (activeTab === 'attendance' && !canOperateAttendanceStation()) activeTab = 'register';
       ['register', 'attendance', 'overview', 'admin'].forEach(key => {
         const el = document.getElementById(`view-${key}`);
         if (el) el.classList.toggle('hidden', key !== activeTab);
       });
+      const stationAllowed = canOperateAttendanceStation();
       document.querySelectorAll('.tab-btn').forEach(btn => {
         const isActive = btn.id === `tab-${activeTab}`;
+        const isHiddenAtt = btn.id === 'tab-attendance' && !stationAllowed;
         btn.className = isActive
-          ? 'tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition bg-white text-amber-800 shadow-2xs whitespace-nowrap touch-btn'
-          : 'tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn';
+          ? `tab-btn ${isHiddenAtt ? 'hidden ' : ''}flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition bg-white text-amber-800 shadow-2xs whitespace-nowrap touch-btn`
+          : `tab-btn ${isHiddenAtt ? 'hidden ' : ''}flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition text-slate-600 hover:text-slate-900 whitespace-nowrap touch-btn`;
       });
       if (activeTab === 'attendance') renderAttendanceView();
       if (activeTab === 'overview') renderOverviewView();
@@ -2745,7 +2753,7 @@
       appState.adminPassword = pass; saveState(); closeAuthModal(); showToast('管理密碼已更新', 'success');
     }
 
-    function logoutAdmin() { isAdminAuthenticated = false; updateAdminNavButton(); renderAttendanceView(); switchTab('register'); showToast('已登出後台', 'success'); }
+    function logoutAdmin() { isAdminAuthenticated = false; updateAdminNavButton(); syncStationLockUI(); switchTab('register'); showToast('已登出後台', 'success'); }
 
     function updateAdminNavButton() {
       const label = document.getElementById('admin-tab-label'), lockIcon = document.getElementById('admin-lock-icon');
