@@ -231,7 +231,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 id="overview-title" class="text-base sm:text-lg font-bold text-slate-800">2027菩薩寺平安臘八粥行者報名總表</h2>
-            <p class="text-xs text-slate-500 mt-0.5">可依日期、時段或姓名／手機搜尋，驗證本人手機號碼後可修改／取消自己的登記。</p>
+            <p class="text-xs text-slate-500 mt-0.5">可依日期、時段或姓名／手機搜尋，檢視已報名行者並進行修改登記（修改日期／取消登記）。</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <div class="inline-flex bg-slate-100 p-1 rounded-xl flex-1 sm:flex-none">
@@ -265,29 +265,6 @@
           </div>
         </div>
 
-        <!-- 本人手機驗證列 -->
-        <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div class="text-xs text-amber-950">
-            <span class="font-bold">本人修改驗證：</span>
-            <span id="self-auth-status-text" class="text-amber-900/90">尚未驗證手機號碼（僅可修改／取消自己的登記）</span>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <input
-              id="self-verify-phone-input"
-              type="tel"
-              placeholder="輸入您的手機號碼（如 0912345678）"
-              onkeydown="if (event.key === 'Enter') { event.preventDefault(); verifySelfPhone(); }"
-              class="px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs text-slate-800 w-52 focus:outline-none focus:ring-2 focus:ring-amber-500"
-            />
-            <button type="button" onclick="verifySelfPhone()" class="px-3 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white text-xs font-bold transition">
-              驗證手機
-            </button>
-            <button type="button" id="self-auth-clear-btn" onclick="clearSelfPhoneAuth()" class="hidden px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition">
-              清除驗證
-            </button>
-          </div>
-        </div>
-
         <div id="overview-list-container" class="overflow-x-auto rounded-xl border border-slate-200">
           <table class="w-full text-left border-collapse">
             <thead>
@@ -305,9 +282,7 @@
         </div>
         <div id="overview-calendar-container" class="hidden"></div>
       </div>
-    </section>
-
-    <!-- 分頁 3：出勤記錄 -->
+    </section><!-- 分頁 3：出勤記錄 -->
     <section id="view-attendance" class="hidden space-y-4 sm:space-y-5">
       <div class="bg-white rounded-2xl p-4 sm:p-5 shadow-2xs border border-slate-200/80 space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -346,6 +321,8 @@
       </div>
     </section>
 
+    
+
     <!-- 分頁 4：管理員後台 -->
     <section id="view-admin" class="hidden space-y-5">
       <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -365,7 +342,7 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h2 class="text-base font-bold text-slate-800">報到台裝置鎖定與現場簽到碼（Station Mode）</h2>
-            <p class="text-xs text-slate-500 mt-0.5">啟用後，此裝置將被授權執行「出勤記錄」的簽到與簽退；若設定現場簽到碼，簽到／簽退時需輸入正確 PIN 碼。</p>
+            <p class="text-xs text-slate-500 mt-0.5">啟用後，此裝置將被授權執行「行者出勤記錄」的簽到與簽退；若設定現場簽到碼，簽到／簽退時需輸入正確 PIN 碼。</p>
           </div>
           <label class="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl border border-amber-300 bg-amber-50/70 cursor-pointer select-none shrink-0">
             <input id="station-mode-toggle" type="checkbox" onchange="toggleStationDeviceLock(this.checked)" class="w-4 h-4 accent-amber-700 rounded" />
@@ -709,6 +686,28 @@
     </div>
   </div>
 
+  <!-- 我要修改：手機號碼驗證 Modal -->
+  <div id="self-verify-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100 space-y-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-800">驗證手機號碼</h3>
+        <p id="self-verify-subtitle" class="text-xs text-slate-500 mt-0.5">請輸入您報名時填寫的手機號碼，以修改或取消您的登記。</p>
+      </div>
+      <form onsubmit="submitSelfVerifyModal(event)" class="space-y-3">
+        <div>
+          <label for="self-modal-phone-input" class="block text-xs font-bold text-slate-700 mb-1">手機號碼</label>
+          <input id="self-modal-phone-input" type="tel" autocomplete="tel" placeholder="例如：0912345678" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+        </div>
+        <p id="self-verify-error" class="hidden text-xs font-semibold text-rose-600"></p>
+        <div id="self-verify-matches" class="hidden space-y-2 pt-1"></div>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="closeSelfVerifyModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold">關閉</button>
+          <button type="submit" id="self-verify-submit-btn" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold">驗證</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- 修改報名日期／時段 Modal -->
   <div id="edit-record-shift-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
@@ -738,7 +737,6 @@
     const PENDING_QUEUE_KEY = 'bodhi_laha_2027_pending_queue_v1';
     const STATION_LOCK_KEY = 'bodhi_laha_2027_station_locked_v1';
     const STATION_DEVICE_ID_KEY = 'bodhi_laha_2027_station_device_id_v1';
-    const SELF_PHONE_AUTH_KEY = 'bodhi_laha_2027_self_phone_v1';
     const DEFAULT_ADMIN_PASS = '1080';
     const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
     const DEFAULT_RESIDENT_NOTICE = '本系統僅供臘八粥出坡行者報名登記使用，非個人登記領粥報名！';
@@ -769,91 +767,6 @@
     let pendingSyncQueue = [];
     let isSubmittingRegistration = false;
     let isFlushingQueue = false;
-
-    function normalizePhoneDigits(phone) {
-      return String(phone || '').replace(/\D/g, '');
-    }
-
-    function maskPhoneNumber(phone) {
-      const digits = normalizePhoneDigits(phone);
-      if (digits.length >= 7) {
-        return `${digits.slice(0, 4)}***${digits.slice(-3)}`;
-      }
-      return digits ? '***' : '-';
-    }
-
-    function getVerifiedSelfPhone() {
-      try {
-        return normalizePhoneDigits(sessionStorage.getItem(SELF_PHONE_AUTH_KEY) || '');
-      } catch (e) {
-        return '';
-      }
-    }
-
-    function setVerifiedSelfPhone(phone) {
-      try {
-        const clean = normalizePhoneDigits(phone);
-        if (clean) sessionStorage.setItem(SELF_PHONE_AUTH_KEY, clean);
-        else sessionStorage.removeItem(SELF_PHONE_AUTH_KEY);
-      } catch (e) {}
-    }
-
-    function canVolunteerManageRecord(rec) {
-      if (!rec) return false;
-      if (isAdminAuthenticated) return true;
-      const verified = getVerifiedSelfPhone();
-      return Boolean(verified && normalizePhoneDigits(rec.phone) === verified);
-    }
-
-    function syncSelfAuthUI() {
-      const verified = getVerifiedSelfPhone();
-      const statusEl = document.getElementById('self-auth-status-text');
-      const clearBtn = document.getElementById('self-auth-clear-btn');
-      const inputEl = document.getElementById('self-verify-phone-input');
-
-      if (statusEl) {
-        if (isAdminAuthenticated) {
-          statusEl.textContent = '管理員已登入（可管理所有紀錄）';
-        } else if (verified) {
-          statusEl.textContent = `已驗證手機 ${maskPhoneNumber(verified)}（僅可修改／取消本人登記）`;
-        } else {
-          statusEl.textContent = '尚未驗證手機號碼（僅可修改／取消自己的登記）';
-        }
-      }
-      if (clearBtn) clearBtn.classList.toggle('hidden', !verified);
-      if (inputEl && document.activeElement !== inputEl && verified) {
-        inputEl.value = verified;
-      }
-    }
-
-    function verifySelfPhone() {
-      const inputEl = document.getElementById('self-verify-phone-input');
-      const clean = normalizePhoneDigits(inputEl ? inputEl.value : '');
-      if (!clean) {
-        showToast('請輸入手機號碼進行驗證。', 'error');
-        return;
-      }
-      const md = getCurrentMonthData();
-      const matchedCount = md.records.filter(r => normalizePhoneDigits(r.phone) === clean).length;
-      setVerifiedSelfPhone(clean);
-      syncSelfAuthUI();
-      renderOverviewView();
-      showToast(
-        matchedCount > 0
-          ? `已驗證手機，已解鎖您的 ${matchedCount} 筆登記。`
-          : '已記錄此手機號碼，但目前查無對應登記。',
-        matchedCount > 0 ? 'success' : 'error'
-      );
-    }
-
-    function clearSelfPhoneAuth() {
-      setVerifiedSelfPhone('');
-      const inputEl = document.getElementById('self-verify-phone-input');
-      if (inputEl) inputEl.value = '';
-      syncSelfAuthUI();
-      renderOverviewView();
-      showToast('已清除手機驗證狀態。', 'success');
-    }
 
     function getCurrentOperatorRole() {
       return isAdminAuthenticated ? 'ADMIN' : (isStationDeviceLocked ? 'STATION' : 'GUEST');
@@ -1328,6 +1241,7 @@
         closeAuthModal();
         closeModal();
         closeEditRecordShiftModal();
+        closeSelfVerifyModal();
       });
     }
 
@@ -1596,15 +1510,9 @@
 
     function openSelfManageFromPhone() {
       const phone = (document.getElementById('applicant-phone')?.value || '').trim();
-      const clean = normalizePhoneDigits(phone);
       switchTab('overview');
       const kwInput = document.getElementById('overview-keyword-filter');
-      if (kwInput) kwInput.value = phone;
-      const verifyInput = document.getElementById('self-verify-phone-input');
-      if (verifyInput) verifyInput.value = phone;
-      if (clean) setVerifiedSelfPhone(clean);
-      syncSelfAuthUI();
-      renderOverviewView();
+      if (kwInput) { kwInput.value = phone; renderOverviewView(); }
     }
 
     function updateDuplicatePhoneAlert(phone) {
@@ -1869,7 +1777,6 @@
           if (skippedDup > 0) { hideRegistrationSuccessAlert(); updateDuplicatePhoneAlert(applicant.phone); }
           else {
             justSubmittedPhone = applicant.phone;
-            setVerifiedSelfPhone(applicant.phone);
             showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
             setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY);
             document.getElementById('duplicate-phone-alert')?.classList.add('hidden');
@@ -1893,21 +1800,20 @@
     }
 
     function cancelVolunteerReservation(recordId) {
-      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
-      if (!rec || rec.checkInTime) return;
-      if (!canVolunteerManageRecord(rec)) { showToast('權限不足：僅限本人修改或取消。', 'error'); return; }
+      const mdCheck = getCurrentMonthData(), recCheck = mdCheck.records.find(r => r.id === recordId);
+      if (!recCheck || recCheck.checkInTime || !canVolunteerManageRecord(recCheck)) { showToast('僅能取消本人的登記。', 'error'); return; }
       openModal('取消登記', '確定要取消此筆護持時段登記嗎？取消後名額將釋出。', () => {
-        const curMd = getCurrentMonthData();
+        const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
+        if (!rec || rec.checkInTime || !canVolunteerManageRecord(rec)) return;
         recordDeletionTombstone(recordId, Date.now());
-        curMd.records = curMd.records.filter(r => r.id !== recordId);
+        md.records = md.records.filter(r => r.id !== recordId);
         saveState(); renderAll(); showToast(`已取消 ${rec.volunteer} 的登記`, 'success');
       });
     }
 
     function openVolunteerEditShiftModal(recordId) {
       const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
-      if (!rec || rec.checkInTime) return;
-      if (!canVolunteerManageRecord(rec)) { showToast('權限不足：僅限本人修改。', 'error'); return; }
+      if (!rec || rec.checkInTime || !canVolunteerManageRecord(rec)) { showToast('僅能修改本人的登記。', 'error'); return; }
       const currentShift = md.shifts.find(s => s.id === rec.shiftId);
       pendingEditRecordId = recordId;
       document.getElementById('edit-record-subtitle').textContent = `行者：${rec.volunteer}（${rec.phone || '無電話'}）`;
@@ -1927,10 +1833,8 @@
       if (!pendingEditRecordId) return;
       const targetShiftId = document.getElementById('edit-record-shift-select')?.value || '';
       const md = getCurrentMonthData(), rec = md.records.find(r => r.id === pendingEditRecordId);
-      if (!rec) return;
-      if (!canVolunteerManageRecord(rec)) { showToast('權限不足：僅限本人修改。', 'error'); return; }
       const oldShift = md.shifts.find(s => s.id === rec.shiftId), newShift = md.shifts.find(s => s.id === targetShiftId);
-      if (!newShift) return;
+      if (!rec || !newShift || !canVolunteerManageRecord(rec)) { showToast('僅能修改本人的登記。', 'error'); return; }
       if (rec.shiftId !== targetShiftId) {
         const booked = md.records.filter(r => r.shiftId === targetShiftId && r.id !== rec.id).length;
         if (booked >= newShift.needed) { showToast('目標時段已額滿。', 'error'); return; }
@@ -2089,7 +1993,11 @@
       const cardsEl = document.getElementById('attendance-cards-container');
       const stationAllowed = canOperateAttendanceStation();
 
-      ensureDateSelectOptions(dateFilter, Array.from(new Set(md.shifts.map(s => s.dateKey))));
+      if (dateFilter && dateFilter.options.length <= 1) {
+        Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
+          const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; dateFilter.appendChild(opt);
+        });
+      }
       const selectedDate = dateFilter ? dateFilter.value : 'ALL';
 
       const dateRecords = md.records.filter(r => {
@@ -2164,9 +2072,12 @@
     }
 
     function renderOverviewView() {
-      syncSelfAuthUI();
       const md = getCurrentMonthData(), dateSelect = document.getElementById('overview-date-filter');
-      ensureDateSelectOptions(dateSelect, Array.from(new Set(md.shifts.map(s => s.dateKey))));
+      if (dateSelect && dateSelect.options.length <= 1) {
+        Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
+          const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; dateSelect.appendChild(opt);
+        });
+      }
       const selectedDate = dateSelect ? dateSelect.value : 'ALL';
       const selectedSlot = document.getElementById('overview-slot-filter')?.value || 'ALL';
       const kw = (document.getElementById('overview-keyword-filter')?.value || '').trim().toLowerCase();
@@ -2181,25 +2092,10 @@
       if (tbody) {
         tbody.innerHTML = filteredShifts.map(s => {
           const recs = md.records.filter(r => r.shiftId === s.id), rem = Math.max(0, s.needed - recs.length);
-          const namesHtml = recs.length
-            ? recs.map(r => {
-                const isMine = canVolunteerManageRecord(r);
-                const phoneLabel = r.phone ? (isMine ? r.phone : maskPhoneNumber(r.phone)) : '';
-                return `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs ${isMine ? 'bg-emerald-50 text-emerald-950 border border-emerald-300 font-semibold' : 'bg-amber-50 text-amber-950 border border-amber-200'} mr-1 mb-1">${escapeHtml(r.volunteer)}${phoneLabel ? ` / ${escapeHtml(phoneLabel)}` : ''}</span>`;
-              }).join('')
-            : `<span class="text-xs text-slate-400">尚無登記</span>`;
+          const namesHtml = recs.length ? recs.map(r => `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-amber-50 text-amber-950 border border-amber-200 mr-1 mb-1">${escapeHtml(r.volunteer)}${r.phone ? ` / ${escapeHtml(r.phone)}` : ''}</span>`).join('') : `<span class="text-xs text-slate-400">尚無登記</span>`;
           const statusBadge = rem <= 0 ? `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-200 text-slate-700">已額滿</span>` : `<span class="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">尚需 ${rem} 人</span>`;
           const modifyHtml = recs.length
-            ? `<div class="space-y-1.5 min-w-[160px]">${recs.map(r => {
-                const isMine = canVolunteerManageRecord(r);
-                if (!isMine) {
-                  return `<div class="flex items-center justify-center gap-1.5 text-xs text-slate-400"><span class="truncate max-w-[90px]" title="${escapeHtml(r.volunteer)}">${escapeHtml(r.volunteer)}</span><span>僅限本人修改</span></div>`;
-                }
-                if (r.checkInTime) {
-                  return `<div class="flex items-center justify-center gap-1.5 text-xs text-emerald-700"><span class="font-semibold">${escapeHtml(r.volunteer)}</span><span>已簽到</span></div>`;
-                }
-                return `<div class="flex items-center justify-center gap-1.5 text-xs"><span class="font-semibold text-slate-700 truncate max-w-[64px]" title="${escapeHtml(r.volunteer)}">${escapeHtml(r.volunteer)}</span><select onchange="handleAttendanceModifySelect('${r.id}', this.value, this)" class="px-2 py-1 rounded-lg border border-amber-300 bg-white text-xs font-semibold text-slate-800"><option value="">請選擇</option><option value="edit">修改日期</option><option value="cancel">取消登記</option></select></div>`;
-              }).join('')}</div>`
+            ? `<button type="button" onclick="openSelfVerifyModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold transition whitespace-nowrap">我要修改</button>`
             : `<span class="text-xs text-slate-400">-</span>`;
           return `<tr class="hover:bg-slate-50/70"><td class="py-3 px-4 whitespace-nowrap text-xs font-bold text-slate-800">${escapeHtml(s.datePrefix)}</td><td class="py-3 px-4 whitespace-nowrap text-xs text-slate-700">${escapeHtml(s.slotWindow)}（${s.hours}h）</td><td class="py-3 px-4 whitespace-nowrap text-center text-xs font-semibold text-slate-700">${recs.length} / ${s.needed}</td><td class="py-3 px-4">${namesHtml}</td><td class="py-3 px-4 whitespace-nowrap text-center">${statusBadge}</td><td class="py-3 px-4 text-center">${modifyHtml}</td></tr>`;
         }).join('') || `<tr><td colspan="6" class="py-8 text-center text-slate-400">查無符合條件的班次</td></tr>`;
@@ -2227,41 +2123,6 @@
       }).join('')}</div>`).join('')}</div></div>`;
     }
 
-    function ensureDateSelectOptions(selectEl, dateKeys) {
-      if (!selectEl) return;
-      const current = selectEl.value || 'ALL';
-      const existing = new Set(Array.from(selectEl.options).map(o => o.value));
-      dateKeys.forEach(dk => {
-        if (existing.has(dk)) return;
-        const opt = document.createElement('option');
-        opt.value = dk;
-        opt.textContent = dk;
-        selectEl.appendChild(opt);
-      });
-      if (Array.from(selectEl.options).some(o => o.value === current)) {
-        selectEl.value = current;
-      }
-    }
-
-    function resetAdminAttendanceFilters() {
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-      setVal('admin-att-date-filter', 'ALL');
-      setVal('admin-att-status-filter', 'ALL');
-      setVal('admin-att-participated-filter', 'ALL');
-      setVal('admin-att-slot-filter', 'ALL');
-      setVal('admin-att-keyword', '');
-      renderAdminView();
-    }
-
-    function resetAdminRecordsFilters() {
-      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-      setVal('admin-rec-date-filter', 'ALL');
-      setVal('admin-rec-slot-filter', 'ALL');
-      setVal('admin-rec-participated-filter', 'ALL');
-      setVal('admin-rec-keyword', '');
-      renderAdminView();
-    }
-
     function renderAdminView() {
       if (!isAdminAuthenticated) return;
       syncStationLockUI();
@@ -2271,7 +2132,6 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const uniqueDateKeys = Array.from(new Set(md.shifts.map(s => s.dateKey)));
 
-      // 1. 出勤點名與時數核定（含篩選）
       ensureDateSelectOptions(document.getElementById('admin-att-date-filter'), uniqueDateKeys);
       const attDate = document.getElementById('admin-att-date-filter')?.value || 'ALL';
       const attStatus = document.getElementById('admin-att-status-filter')?.value || 'ALL';
@@ -2287,10 +2147,7 @@
         if (attPart !== 'ALL' && (r.participated || '') !== attPart) return false;
         if (attSlot !== 'ALL' && (!s || s.slotWindow !== attSlot)) return false;
         if (attKw) {
-          const hay = [
-            r.volunteer, r.phone, r.note, r.applicantNote,
-            s ? s.label : r.shiftId, formatParticipatedSummary(r)
-          ].join(' ').toLowerCase();
+          const hay = [r.volunteer, r.phone, r.note, r.applicantNote, s ? s.label : r.shiftId, formatParticipatedSummary(r)].join(' ').toLowerCase();
           if (!hay.includes(attKw)) return false;
         }
         return true;
@@ -2307,7 +2164,6 @@
         }).join('') || `<tr><td colspan="7" class="py-6 text-center text-slate-400">查無符合條件的出勤紀錄</td></tr>`;
       }
 
-      // 2. 報名紀錄明細管理（含篩選與搜尋）
       ensureDateSelectOptions(document.getElementById('admin-rec-date-filter'), uniqueDateKeys);
       const recDate = document.getElementById('admin-rec-date-filter')?.value || 'ALL';
       const recSlot = document.getElementById('admin-rec-slot-filter')?.value || 'ALL';
@@ -2320,10 +2176,7 @@
         if (recSlot !== 'ALL' && (!s || s.slotWindow !== recSlot)) return false;
         if (recPart !== 'ALL' && (r.participated || '') !== recPart) return false;
         if (recKw) {
-          const hay = [
-            r.volunteer, r.phone, r.emergencyContact, r.emergencyPhone,
-            r.applicantNote, r.note, s ? s.label : r.shiftId
-          ].join(' ').toLowerCase();
+          const hay = [r.volunteer, r.phone, r.emergencyContact, r.emergencyPhone, r.applicantNote, r.note, s ? s.label : r.shiftId].join(' ').toLowerCase();
           if (!hay.includes(recKw)) return false;
         }
         return true;
@@ -2343,7 +2196,11 @@
       }
 
       const quotaDateFilter = document.getElementById('admin-quota-date-filter');
-      ensureDateSelectOptions(quotaDateFilter, uniqueDateKeys);
+      if (quotaDateFilter && quotaDateFilter.options.length <= 1) {
+        Array.from(new Set(md.shifts.map(s => s.dateKey))).forEach(dk => {
+          const opt = document.createElement('option'); opt.value = dk; opt.textContent = dk; quotaDateFilter.appendChild(opt);
+        });
+      }
       const selectedQuotaDate = quotaDateFilter ? quotaDateFilter.value : 'ALL';
       const quotaBody = document.getElementById('admin-shift-quotas-body');
       if (quotaBody) {
@@ -2395,21 +2252,185 @@
       showToast(`已更新 ${shift.label} 所需人數為 ${parsed} 人`, 'success');
     }
 
+    
+    const SELF_PHONE_AUTH_KEY = 'bodhi_laha_2027_self_phone_v1';
+    let pendingVerifyShiftId = null;
+
+    function normalizePhoneDigits(phone) {
+      return String(phone || '').replace(/\D/g, '');
+    }
+
+    function getVerifiedSelfPhone() {
+      try {
+        return normalizePhoneDigits(sessionStorage.getItem(SELF_PHONE_AUTH_KEY) || '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function setVerifiedSelfPhone(phone) {
+      try {
+        const clean = normalizePhoneDigits(phone);
+        if (clean) sessionStorage.setItem(SELF_PHONE_AUTH_KEY, clean);
+        else sessionStorage.removeItem(SELF_PHONE_AUTH_KEY);
+      } catch (e) {}
+    }
+
+    function canVolunteerManageRecord(rec) {
+      if (!rec) return false;
+      if (isAdminAuthenticated) return true;
+      const verified = getVerifiedSelfPhone();
+      return Boolean(verified && normalizePhoneDigits(rec.phone) === verified);
+    }
+
+    function openSelfVerifyModal(shiftId) {
+      pendingVerifyShiftId = shiftId;
+      const md = getCurrentMonthData();
+      const shift = md.shifts.find(s => s.id === shiftId);
+      const subtitle = document.getElementById('self-verify-subtitle');
+      const input = document.getElementById('self-modal-phone-input');
+      const errEl = document.getElementById('self-verify-error');
+      const matchesEl = document.getElementById('self-verify-matches');
+      const submitBtn = document.getElementById('self-verify-submit-btn');
+
+      if (subtitle) {
+        subtitle.textContent = shift
+          ? `時段：${shift.label}。請輸入您的手機號碼驗證身分。`
+          : '請輸入您報名時填寫的手機號碼，以修改或取消您的登記。';
+      }
+      if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+      if (matchesEl) { matchesEl.classList.add('hidden'); matchesEl.innerHTML = ''; }
+      if (submitBtn) submitBtn.classList.remove('hidden');
+
+      const saved = getVerifiedSelfPhone();
+      if (input) input.value = saved || '';
+
+      const m = document.getElementById('self-verify-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      setTimeout(() => input && input.focus(), 50);
+
+      if (saved) {
+        renderSelfVerifyMatches(saved, false);
+      }
+    }
+
+    function closeSelfVerifyModal() {
+      pendingVerifyShiftId = null;
+      const m = document.getElementById('self-verify-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function renderSelfVerifyMatches(cleanPhone, showNotFoundError = true) {
+      const md = getCurrentMonthData();
+      const matchesEl = document.getElementById('self-verify-matches');
+      const errEl = document.getElementById('self-verify-error');
+      const submitBtn = document.getElementById('self-verify-submit-btn');
+      if (!matchesEl) return;
+
+      const matched = md.records.filter(
+        r => r.shiftId === pendingVerifyShiftId && normalizePhoneDigits(r.phone) === cleanPhone
+      );
+
+      if (!matched.length) {
+        matchesEl.classList.add('hidden');
+        matchesEl.innerHTML = '';
+        if (submitBtn) submitBtn.classList.remove('hidden');
+        if (showNotFoundError && errEl) {
+          errEl.textContent = '此手機號碼在此時段查無登記紀錄。';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+
+      if (errEl) { errEl.classList.add('hidden'); errEl.textContent = ''; }
+      setVerifiedSelfPhone(cleanPhone);
+      if (submitBtn) submitBtn.classList.add('hidden');
+
+      matchesEl.innerHTML = matched.map(r => {
+        if (r.checkInTime) {
+          return `<div class="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 font-semibold">此筆登記已簽到，無法修改或取消。</div>`;
+        }
+        return `
+          <div class="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-slate-800">已驗證本人登記</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="chooseSelfAction('${r.id}', 'edit')" class="px-2.5 py-1.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold">修改日期</button>
+              <button type="button" onclick="chooseSelfAction('${r.id}', 'cancel')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold">取消登記</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+      matchesEl.classList.remove('hidden');
+    }
+
+    function submitSelfVerifyModal(e) {
+      e.preventDefault();
+      const input = document.getElementById('self-modal-phone-input');
+      const errEl = document.getElementById('self-verify-error');
+      const clean = normalizePhoneDigits(input ? input.value : '');
+      if (!clean) {
+        if (errEl) { errEl.textContent = '請輸入手機號碼。'; errEl.classList.remove('hidden'); }
+        return;
+      }
+      renderSelfVerifyMatches(clean, true);
+    }
+
+    function chooseSelfAction(recordId, action) {
+      const md = getCurrentMonthData();
+      const rec = md.records.find(r => r.id === recordId);
+      if (!rec || !canVolunteerManageRecord(rec)) {
+        showToast('驗證未通過，僅能修改或取消本人的登記。', 'error');
+        return;
+      }
+      closeSelfVerifyModal();
+      if (action === 'edit') openVolunteerEditShiftModal(recordId);
+      else if (action === 'cancel') cancelVolunteerReservation(recordId);
+    }
+
+    function ensureDateSelectOptions(selectEl, dateKeys) {
+      if (!selectEl) return;
+      const current = selectEl.value || 'ALL';
+      const existing = new Set(Array.from(selectEl.options).map(o => o.value));
+      dateKeys.forEach(dk => {
+        if (existing.has(dk)) return;
+        const opt = document.createElement('option');
+        opt.value = dk;
+        opt.textContent = dk;
+        selectEl.appendChild(opt);
+      });
+      if (Array.from(selectEl.options).some(o => o.value === current)) {
+        selectEl.value = current;
+      }
+    }
+
+    function resetAdminAttendanceFilters() {
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      setVal('admin-att-date-filter', 'ALL');
+      setVal('admin-att-status-filter', 'ALL');
+      setVal('admin-att-participated-filter', 'ALL');
+      setVal('admin-att-slot-filter', 'ALL');
+      setVal('admin-att-keyword', '');
+      renderAdminView();
+    }
+
+    function resetAdminRecordsFilters() {
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+      setVal('admin-rec-date-filter', 'ALL');
+      setVal('admin-rec-slot-filter', 'ALL');
+      setVal('admin-rec-participated-filter', 'ALL');
+      setVal('admin-rec-keyword', '');
+      renderAdminView();
+    }
+
     function renderAll() {
-      updateAdminNavButton(); updateCloudStatusUI(); syncStationLockUI(); syncSelfAuthUI(); renderNoticeBanner(); updateApplicantNameValidationUI();
+      updateAdminNavButton(); updateCloudStatusUI(); syncStationLockUI(); renderNoticeBanner(); updateApplicantNameValidationUI();
       const applicant = getApplicantFormData(); updateDuplicatePhoneAlert(applicant.phone);
       renderRegisterView(); renderAttendanceView(); renderOverviewView(); renderAdminView(); updateFloatingBar();
     }
 
     function handleAttendanceModifySelect(recordId, action, selectEl = null) {
       if (selectEl) selectEl.value = '';
-      const md = getCurrentMonthData();
-      const rec = md.records.find(r => r.id === recordId);
-      if (!rec) return;
-      if (!canVolunteerManageRecord(rec)) {
-        showToast('僅限本人修改或取消自己的登記。', 'error');
-        return;
-      }
       if (action === 'edit') openVolunteerEditShiftModal(recordId);
       else if (action === 'cancel') cancelVolunteerReservation(recordId);
       renderOverviewView();
