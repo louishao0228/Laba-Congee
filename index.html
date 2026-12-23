@@ -880,6 +880,49 @@
       const allowed = Boolean(isStationDeviceLocked || isAdminAuthenticated);
       document.getElementById('tab-attendance')?.classList.toggle('hidden', !allowed);
       document.getElementById('station-lock-banner')?.classList.toggle('hidden', allowed);
+      const md = getCurrentMonthData();
+      const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const dateSel = document.getElementById('attendance-date-filter');
+      if (dateSel) {
+        const prev = dateSel.value || 'ALL';
+        const opts = Array.from(new Set(md.shifts.map(s => s.dateKey))).map(dk => {
+          const sh = md.shifts.find(x => x.dateKey === dk);
+          return `<option value="${dk}">${escapeHtml(sh ? sh.datePrefix : dk)}</option>`;
+        }).join('');
+        dateSel.innerHTML = '<option value="ALL">全部發心日期</option>' + opts;
+        dateSel.value = prev;
+      }
+      const dateF = dateSel ? dateSel.value : 'ALL';
+      const kw = (document.getElementById('attendance-keyword-filter')?.value || '').trim().toLowerCase();
+      const rows = md.records.filter(r => {
+        const s = sMap[r.shiftId];
+        if (dateF !== 'ALL' && (!s || s.dateKey !== dateF)) return false;
+        if (kw && !`${r.volunteer||''} ${r.phone||''}`.toLowerCase().includes(kw)) return false;
+        return true;
+      });
+      const badge = document.getElementById('attendance-count-badge');
+      if (badge) badge.textContent = `共 ${rows.length} 筆紀錄`;
+      const container = document.getElementById('attendance-cards-container');
+      if (!container) return;
+      if (!allowed) {
+        container.innerHTML = '<div class="col-span-full text-center text-xs text-slate-400 py-6">請先由執事解鎖報到台裝置或登入管理員後台。</div>';
+        return;
+      }
+      container.innerHTML = rows.length ? rows.map(r => {
+        const s = sMap[r.shiftId];
+        const st = r.attendance || 'PENDING';
+        return `<div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="font-bold text-slate-800 text-sm">${escapeHtml(r.volunteer||'')} <span class="text-xs font-normal text-slate-500">${escapeHtml(maskPhoneNumber(r.phone||''))}</span></div>
+            <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">${st==='PRESENT'?'已出席':(st==='ABSENT'?'未出席':'待出席')}</span>
+          </div>
+          <div class="text-xs text-slate-600">${escapeHtml(s?s.label:r.shiftId)}</div>
+          <div class="flex items-center gap-2 pt-1">
+            <button type="button" onclick="setRecordAttendanceStatus('${r.id}','PRESENT')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">簽到（已出席）</button>
+            <button type="button" onclick="setRecordAttendanceStatus('${r.id}','ABSENT')" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">未出席</button>
+          </div>
+        </div>`;
+      }).join('') : '<div class="col-span-full text-center text-xs text-slate-400 py-6">目前尚無出勤紀錄</div>';
     }
 
     let selectedAdminRecordIds = new Set();
@@ -1088,7 +1131,7 @@
         const vals = [r.volunteer, r.phone, r.participated, s?s.label:r.shiftId, r.attendance||'PENDING', Number(r.approvedHours||0), r.note||''].map(v => `"${String(v||'').replace(/"/g,'""')}"`);
         lines.push(vals.join(','));
       });
-      downloadFile('菩薩寺臘八粥出勤與時數_2027.csv', 'text/csv;charset=utf-8', '﻿' + lines.join('\n'));
+      downloadFile('菩薩寺臘八粥出勤與時數_2027.csv', 'text/csv;charset=utf-8', '\uFEFF' + lines.join('\n'));
     }
 
     function renderAdminView() {
