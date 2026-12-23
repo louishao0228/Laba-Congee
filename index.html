@@ -691,11 +691,46 @@
       saveSyncQueue(remaining);
       showToast(remaining.length ? `已重試 ${okCount} 筆，尚餘 ${remaining.length} 筆` : `已重試並送出 ${okCount} 筆待同步資料`, remaining.length ? 'error' : 'success');
     }
-    function generateVolunteerShareLink() {
-      const base = location.href.split('?')[0];
-      const url = base;
-      navigator.clipboard?.writeText(url).catch(() => {});
-      showToast('已複製行者分享連結', 'success');
+    async function copyTextWithFallback(text) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function' && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (e) {}
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.left = '-9999px';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Boolean(ok);
+      } catch (e) {
+        return false;
+      }
+    }
+    async function generateVolunteerShareLink() {
+      const protocol = location.protocol || '';
+      const isHttp = protocol === 'http:' || protocol === 'https:';
+      const base = location.href.split('?')[0].split('#')[0];
+      if (!isHttp) {
+        showToast('目前為本機檔案模式，請部署至 HTTPS 網址後再分享', 'error');
+        return;
+      }
+      const copied = await copyTextWithFallback(base);
+      if (copied) {
+        showToast('已複製行者分享連結', 'success');
+      } else {
+        window.prompt('無法自動複製，請手動複製行者分享連結：', base);
+        showToast('自動複製失敗，已開啟手動複製視窗', 'error');
+      }
     }
     function exportSystemJsonBackup() {
       const payload = { version: 'bodhi-laha-2027-v5', exportedAt: new Date().toISOString(), gasWebhookUrl, state: appState };
@@ -1472,10 +1507,16 @@
       if (gasWebhookUrl && adminSessionToken) postGasAction('set_station_pin', { pin }, adminSessionToken).catch(() => {});
       showToast('已更新簽到碼', 'success');
     }
-    function copyStationModeLink() {
-      const url = `${location.href.split('?')[0]}?station=1`;
-      navigator.clipboard?.writeText(url).catch(() => {});
-      showToast('已複製報到台連結', 'success');
+    async function copyStationModeLink() {
+      const base = location.href.split('?')[0].split('#')[0];
+      const url = `${base}?station=1`;
+      const copied = await copyTextWithFallback(url);
+      if (copied) {
+        showToast('已複製報到台連結', 'success');
+      } else {
+        window.prompt('無法自動複製，請手動複製報到台連結：', url);
+        showToast('自動複製失敗，已開啟手動複製視窗', 'error');
+      }
     }
     function saveCloudConfig() {
       if (!isAdminAuthenticated) return;
@@ -1532,7 +1573,10 @@
       if (lbl) lbl.textContent = ok ? '雲端已連結' : '本機模式';
       if (badge) badge.textContent = ok ? '雲端已連結' : '未設定雲端網址';
     }
-    function showCloudBlockedReason() { showToast(gasWebhookUrl ? '雲端同步運作中' : '目前為本機模式', 'success'); }
+    function showCloudBlockedReason() {
+      if (cloudBlockedReason) { showToast(cloudBlockedReason, 'error'); return; }
+      showToast(gasWebhookUrl ? '雲端同步運作中（未設定時請於後台或 DEFAULT_GAS_WEBHOOK_URL 設定）' : '目前為本機模式（未設定雲端網址）', gasWebhookUrl ? 'success' : 'error');
+    }
     function showToast(msg, type = 'success') {
       const t = document.getElementById('toast'), i = document.getElementById('toast-inner');
       document.getElementById('toast-message').textContent = msg;
@@ -1553,9 +1597,17 @@
       loadSessionTokens();
       const params = new URLSearchParams(location.search);
       const savedGas = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
-      const urlGas = (params.get('gas') || '').trim();
-      gasWebhookUrl = (validateGasUrl(savedGas) === '' ? savedGas : '') || (validateGasUrl(urlGas) === '' ? urlGas : '') || DEFAULT_GAS_WEBHOOK_URL;
-      if (!savedGas && validateGasUrl(urlGas) === '') localStorage.setItem(CLOUD_CONFIG_KEY, urlGas);
+      const defaultGas = String(DEFAULT_GAS_WEBHOOK_URL || '').trim();
+      const validSaved = validateGasUrl(savedGas) === '' ? savedGas : '';
+      const validDefault = validateGasUrl(defaultGas) === '' ? defaultGas : '';
+      gasWebhookUrl = validSaved || validDefault;
+      if (!validSaved && validDefault) {
+        try { localStorage.setItem(CLOUD_CONFIG_KEY, validDefault); } catch (e) {}
+      }
+      // 避免透過分享連結外擴後端端點；若網址帶 ?gas= 僅在未設定任何雲端網址時做一次清理提示
+      if (params.has('gas')) {
+        cloudBlockedReason = '分享連結已停用 ?gas= 參數，請由後台設定或於 DEFAULT_GAS_WEBHOOK_URL 填入正式網址。';
+      }
       isStationDeviceLocked = params.get('station') === '1' || localStorage.getItem(STATION_LOCK_KEY) === '1';
       loadState();
       try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d) setApplicantFormData(d); } catch (e) {}
