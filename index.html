@@ -814,7 +814,7 @@
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100 space-y-4">
       <div>
         <h3 class="text-lg font-bold text-slate-800">驗證手機號碼</h3>
-        <p id="self-verify-subtitle" class="text-xs text-slate-500 mt-0.5">請輸入您報名時填寫的手機號碼，以修改或取消您的登記。</p>
+        <p id="self-verify-subtitle" class="text-xs text-slate-500 mt-0.5">請輸入您報名時填寫的完整手機號碼，以修改或取消您的登記。</p>
       </div>
       <form onsubmit="submitSelfVerifyModal(event)" class="space-y-3">
         <div>
@@ -839,7 +839,6 @@
     const PENDING_QUEUE_KEY = 'bodhi_laha_2027_pending_queue_v1';
     const STATION_LOCK_KEY = 'bodhi_laha_2027_station_locked_v1';
     const STATION_DEVICE_ID_KEY = 'bodhi_laha_2027_station_device_id_v1';
-    const DEFAULT_ADMIN_PASS_HASH = 'c14a4b375e466a55f2341579a0f77b3f536e4f2b5a2f5b4d3e2c1a0b9d8e7f6a'; // placeholder; overridden by runtime SHA-256 check
     const ADMIN_TOKEN_KEY = 'bodhi_laha_2027_admin_token_v1';
     const STATION_TOKEN_KEY = 'bodhi_laha_2027_station_token_v1';
     const SELF_TOKENS_KEY = 'bodhi_laha_2027_self_tokens_v1';
@@ -1550,7 +1549,6 @@
       const savedGas = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
       const validSavedGas = validateGasUrl(savedGas) === '' ? savedGas : '';
       const validUrlGas = validateGasUrl(rawUrlGas) === '' ? rawUrlGas : '';
-      // 公開安全版：僅在尚無已儲存網址時允許 ?gas= 初始化，避免惡意連結靜默覆蓋既有後端
       gasWebhookUrl = validSavedGas || validUrlGas || DEFAULT_GAS_WEBHOOK_URL.trim();
       if (!validSavedGas && validUrlGas) {
         localStorage.setItem(CLOUD_CONFIG_KEY, validUrlGas);
@@ -1626,7 +1624,7 @@
 
       return {
         activeMonth: '2027-01',
-        adminPassword: (parsed && parsed.adminPassword) || DEFAULT_ADMIN_PASS,
+        adminPassword: (parsed && parsed.adminPassword) || '',
         stationPinCode: typeof (parsed && parsed.stationPinCode) === 'string' ? parsed.stationPinCode.trim() : '',
         stationPinUpdatedTs: Number((parsed && parsed.stationPinUpdatedTs) || 0),
         residentNotice: typeof (parsed && parsed.residentNotice) === 'string' && parsed.residentNotice.trim()
@@ -1662,7 +1660,7 @@
       } catch (e) {}
       appState = {
         activeMonth: '2027-01',
-        adminPassword: DEFAULT_ADMIN_PASS,
+        adminPassword: '',
         stationPinCode: '',
         stationPinUpdatedTs: 0,
         residentNotice: DEFAULT_RESIDENT_NOTICE,
