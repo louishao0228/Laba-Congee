@@ -74,7 +74,7 @@
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-sm font-bold text-amber-950">貼心提醒</h2>
-            <span id="resident-notice-updated" class="text-[11px] font-medium text-amber-800/80 bg-amber-100 px-2 py-0.5 rounded-full"></span>
+            <span id="resident-notice-updated" class="text-[11px] font-medium text-amber-800/80 bg-amber-100 px-2 py-0.5 rounded-full hidden"></span>
           </div>
           <p id="resident-notice-content" class="text-sm text-amber-950/90 whitespace-pre-line leading-relaxed mt-1.5"></p>
         </div>
@@ -232,8 +232,8 @@
           <span id="attendance-count-badge" class="text-xs font-bold bg-amber-100 text-amber-900 px-3 py-1 rounded-full self-start sm:self-auto">共 0 位行者</span>
         </div>
         <div id="station-lock-banner" class="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div><div class="font-bold">簽到／簽退功能僅供本寺設備使用</div></div>
-          <button type="button" onclick="handleAdminNavClick()" class="px-3 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white font-bold text-xs shrink-0">執事解鎖設定</button>
+          <div><div class="font-bold">簽到／簽退功能僅供本寺設備使用（需驗證現場簽到碼或登入管理員）</div></div>
+          <button type="button" onclick="openStationPinModal()" class="px-3 py-1.5 rounded-lg bg-amber-800 hover:bg-amber-900 text-white font-bold text-xs shrink-0">輸入簽到碼解鎖</button>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div><label for="attendance-date-filter" class="block text-xs font-bold text-slate-700 mb-1">發心日期</label><select id="attendance-date-filter" onchange="attendanceSelectedName = ''; renderAttendanceView()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-800 text-sm"><option value="ALL">全部發心日期</option></select></div>
@@ -267,7 +267,7 @@
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
           <div class="sm:col-span-2">
-            <label for="station-pin-input" class="block text-xs font-bold text-slate-700 mb-1">現場簽到碼</label>
+            <label for="station-pin-input" class="block text-xs font-bold text-slate-700 mb-1">現場簽到碼（留空表示清除）</label>
             <input id="station-pin-input" type="text" maxlength="10" placeholder="例如：8429" class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-mono" />
           </div>
           <button type="button" onclick="saveStationPinCode()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-xs touch-btn">儲存簽到碼</button>
@@ -495,6 +495,23 @@
     </div>
   </div>
 
+  <div id="station-pin-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100 space-y-4">
+      <div>
+        <h3 class="text-lg font-bold text-slate-800">報到台簽到碼驗證</h3>
+        <p class="text-xs text-slate-500 mt-0.5">請輸入本寺現場簽到碼以解鎖簽到／簽退功能。</p>
+      </div>
+      <form onsubmit="submitStationPinModal(event)" class="space-y-3">
+        <input id="station-modal-pin-input" type="password" maxlength="10" placeholder="請輸入現場簽到碼" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono" />
+        <p id="station-pin-error" class="hidden text-xs font-semibold text-rose-600"></p>
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button type="button" onclick="closeStationPinModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold">取消</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold">解鎖</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
       <h3 id="modal-title" class="text-lg font-bold text-slate-800 mb-2">確認操作</h3>
@@ -520,7 +537,6 @@
       </form>
     </div>
   </div>
-
 
   <div id="self-manage-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="self-manage-title">
     <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
@@ -548,10 +564,13 @@
     const ADMIN_TOKEN_KEY = 'bodhi_laha_2027_admin_token_v1';
     const STATION_TOKEN_KEY = 'bodhi_laha_2027_station_token_v1';
     const SELF_TOKENS_KEY = 'bodhi_laha_2027_self_tokens_v1';
-    const SELF_VERIFIED_RECORDS_KEY = 'bodhi_laha_2027_self_verified_ids_v1';
+    const SYNC_QUEUE_KEY = 'bodhi_laha_2027_sync_queue_v1';
     const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
     const DEFAULT_RESIDENT_NOTICE = '本系統僅供臘八粥出坡行者報名登記使用，非個人登記領粥報名！';
-    const DEFAULT_POST_REG_REMINDERS = ['請準時至報到處簽到，若行程有變動請提前至「查詢/修改登記」修改或取消。'];
+    const DEFAULT_POST_REG_REMINDERS = [
+      '請準時至報到處簽到，若行程有變動請提前至「查詢/修改登記」修改或取消。',
+      '護持期間請配合常住與組長引導，並留意個人保暖與飲水。'
+    ];
 
     let adminSessionToken = '', stationSessionToken = '', selfRecordTokens = {}, isAdminAuthenticated = false;
     let appState = null, selectedShiftIds = new Set(), authModalMode = 'login';
@@ -560,6 +579,7 @@
     let isApplyingRemoteState = false, cloudBlockedReason = '', justSubmittedPhone = '';
     let activeTab = 'register', attendanceSelectedName = '', stationDeviceId = '', isStationDeviceLocked = false;
     let toastTimer = null, isSubmittingRegistration = false, pendingVerifyShiftId = null, submittedOverviewQuery = '';
+    let selectedAdminRecordIds = new Set();
 
     function validateGasUrl(url) {
       if (!url) return '尚未填寫 Google Apps Script 網址';
@@ -569,9 +589,28 @@
     function normalizePhoneDigits(p) { return String(p || '').replace(/\D/g, ''); }
     function maskPhoneNumber(p) { const d = normalizePhoneDigits(p); return d.length >= 7 ? `${d.slice(0,4)}***${d.slice(-3)}` : (d ? '***' : '-'); }
     function maskVolunteerName(n) { const c = Array.from(String(n || '').trim()); return !c.length ? '-' : (c.length === 1 ? '○' : (c.length === 2 ? c[0]+'○' : (c.length === 3 ? c[0]+'○'+c[2] : c[0]+'○'.repeat(c.length-2)+c[c.length-1]))); }
-    function escapeHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function escapeHtml(s) { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function sanitizeCsvCell(v) {
+      const s = String(v ?? '');
+      const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+      return `"${safe.replace(/"/g, '""')}"`;
+    }
     function formatNowTimestamp() { const d = new Date(); return `${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
     function formatTodayDateKey() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+
+    function loadSelfTokens() {
+      try {
+        const raw = sessionStorage.getItem(SELF_TOKENS_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        selfRecordTokens = (parsed && typeof parsed === 'object') ? parsed : {};
+      } catch (e) { selfRecordTokens = {}; }
+    }
+    function saveSelfTokens(matches) {
+      if (Array.isArray(matches)) {
+        matches.forEach(m => { if (m && m.id && m.selfToken) selfRecordTokens[m.id] = m.selfToken; });
+      }
+      try { sessionStorage.setItem(SELF_TOKENS_KEY, JSON.stringify(selfRecordTokens)); } catch (e) {}
+    }
 
     function loadSessionTokens() {
       try {
@@ -582,6 +621,7 @@
         const raw = sessionStorage.getItem(STATION_TOKEN_KEY);
         if (raw) { const p = JSON.parse(raw); if (p && p.token && Number(p.exp || 0) > Date.now()) stationSessionToken = p.token; else sessionStorage.removeItem(STATION_TOKEN_KEY); }
       } catch (e) {}
+      loadSelfTokens();
     }
     function saveAdminToken(token, expiresInMs = 12 * 60 * 60 * 1000) {
       adminSessionToken = String(token || ''); isAdminAuthenticated = Boolean(adminSessionToken);
@@ -645,7 +685,8 @@
         residentNotice: (parsed && parsed.residentNotice) || DEFAULT_RESIDENT_NOTICE,
         residentNoticeUpdatedAt: (parsed && parsed.residentNoticeUpdatedAt) || '',
         residentNoticeUpdatedTs: Number((parsed && parsed.residentNoticeUpdatedTs) || 0),
-        postRegReminders: Array.isArray(parsed && parsed.postRegReminders) ? parsed.postRegReminders : DEFAULT_POST_REG_REMINDERS.slice(),
+        postRegReminders: Array.isArray(parsed && parsed.postRegReminders) && parsed.postRegReminders.length ? parsed.postRegReminders : DEFAULT_POST_REG_REMINDERS.slice(),
+        postRegRemindersUpdatedTs: Number((parsed && parsed.postRegRemindersUpdatedTs) || 0),
         deletedRecords: (parsed && parsed.deletedRecords) || {},
         monthsData: { '2027-01': { year: 2027, month: 1, shifts, records } },
         lastUpdatedAt: Number(remoteTs || (parsed && parsed.lastUpdatedAt) || Date.now())
@@ -661,16 +702,24 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
     }
 
-    const SYNC_QUEUE_KEY = 'bodhi_laha_2027_sync_queue_v1';
     function loadSyncQueue() { try { const q = JSON.parse(localStorage.getItem(SYNC_QUEUE_KEY) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
     function saveSyncQueue(q) { try { localStorage.setItem(SYNC_QUEUE_KEY, JSON.stringify(q.slice(-30))); } catch (e) {} }
     function enqueueSyncSnapshot(forceOverwrite = false) {
       const q = loadSyncQueue();
       q.push({ ts: Date.now(), forceOverwrite: Boolean(forceOverwrite), state: appState });
       saveSyncQueue(q);
+      updatePendingQueueBadge();
+    }
+    function updatePendingQueueBadge() {
+      const badge = document.getElementById('pending-queue-badge');
+      if (!badge) return;
+      const len = loadSyncQueue().length;
+      badge.classList.toggle('hidden', len === 0);
+      badge.textContent = `待同步 ${len} 筆`;
     }
     async function retryPendingSyncQueue() {
       if (!gasWebhookUrl) { showToast('尚未設定雲端網址', 'error'); return; }
+      if (!isAdminAuthenticated || !adminSessionToken) { showToast('需登入管理員才能重試同步佇列', 'error'); return; }
       const q = loadSyncQueue();
       if (!q.length) { showToast('目前沒有待同步佇列', 'success'); return; }
       let okCount = 0;
@@ -689,6 +738,7 @@
         }
       }
       saveSyncQueue(remaining);
+      updatePendingQueueBadge();
       showToast(remaining.length ? `已重試 ${okCount} 筆，尚餘 ${remaining.length} 筆` : `已重試並送出 ${okCount} 筆待同步資料`, remaining.length ? 'error' : 'success');
     }
     async function copyTextWithFallback(text) {
@@ -712,28 +762,19 @@
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
         return Boolean(ok);
-      } catch (e) {
-        return false;
-      }
+      } catch (e) { return false; }
     }
     async function generateVolunteerShareLink() {
       const protocol = location.protocol || '';
       const isHttp = protocol === 'http:' || protocol === 'https:';
       const base = location.href.split('?')[0].split('#')[0];
-      if (!isHttp) {
-        showToast('目前為本機檔案模式，請部署至 HTTPS 網址後再分享', 'error');
-        return;
-      }
+      if (!isHttp) { showToast('目前為本機檔案模式，請部署至 HTTPS 網址後再分享', 'error'); return; }
       const copied = await copyTextWithFallback(base);
-      if (copied) {
-        showToast('已複製行者分享連結', 'success');
-      } else {
-        window.prompt('無法自動複製，請手動複製行者分享連結：', base);
-        showToast('自動複製失敗，已開啟手動複製視窗', 'error');
-      }
+      if (copied) showToast('已複製行者分享連結', 'success');
+      else { window.prompt('無法自動複製，請手動複製行者分享連結：', base); showToast('自動複製失敗，已開啟手動複製視窗', 'error'); }
     }
     function exportSystemJsonBackup() {
-      const payload = { version: 'bodhi-laha-2027-v5', exportedAt: new Date().toISOString(), gasWebhookUrl, state: appState };
+      const payload = { version: 'bodhi-laha-2027-v6', exportedAt: new Date().toISOString(), gasWebhookUrl, state: appState };
       downloadFile(`菩薩寺臘八粥系統備份_2027_${formatTodayDateKey()}.json`, 'application/json;charset=utf-8', JSON.stringify(payload, null, 2));
       showToast('已匯出 JSON 備份', 'success');
     }
@@ -763,25 +804,25 @@
             if (gasWebhookUrl) pushStateToCloud(false, true).catch(() => enqueueSyncSnapshot(true));
             showToast('已還原 JSON 備份', 'success');
           });
-        } catch (err) {
-          showToast('JSON 檔案格式不正確', 'error');
-        } finally {
-          e.target.value = '';
-        }
+        } catch (err) { showToast('JSON 檔案格式不正確', 'error'); }
+        finally { e.target.value = ''; }
       };
       reader.readAsText(file, 'utf-8');
     }
     function saveState(shouldPushCloud = true) {
       if (!isApplyingRemoteState) appState.lastUpdatedAt = Date.now();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
-      if (shouldPushCloud && gasWebhookUrl && !isApplyingRemoteState) {
+      if (shouldPushCloud && gasWebhookUrl && !isApplyingRemoteState && isAdminAuthenticated && adminSessionToken) {
         pushStateToCloud(false, false).catch(() => enqueueSyncSnapshot(false));
       }
     }
 
     function getCurrentMonthData() { return appState.monthsData['2027-01']; }
     function getShiftBookedCount(md, id) { return md.records.filter(r => r.shiftId === id).length; }
-    function isVolunteerBookedShift(md, id, name, phone) { return Boolean(name && md.records.some(r => r.shiftId === id && r.volunteer === name && (!phone || r.phone === phone))); }
+    function isVolunteerBookedShift(md, id, name, phone) {
+      const p = normalizePhoneDigits(phone);
+      return Boolean(p && md.records.some(r => r.shiftId === id && normalizePhoneDigits(r.phone) === p));
+    }
 
     function sanitizePhoneInput(el) { if (el) el.value = String(el.value || '').replace(/\D/g, '').slice(0, 10); }
     function validateVolunteerName(name) {
@@ -826,12 +867,27 @@
     }
     function handleParticipatedChange() { syncParticipatedRoleUI(); handleApplicantInputChange(); }
     function handleParticipatedRoleOtherToggle() { syncParticipatedRoleUI(); handleApplicantInputChange(); }
+    function updateDuplicatePhoneAlert() {
+      const alertBox = document.getElementById('duplicate-phone-alert');
+      const summaryEl = document.getElementById('duplicate-phone-summary');
+      if (!alertBox || !summaryEl) return;
+      const phone = normalizePhoneDigits(document.getElementById('applicant-phone')?.value || '');
+      if (!/^09\d{8}$/.test(phone)) { alertBox.classList.add('hidden'); return; }
+      const md = getCurrentMonthData();
+      const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const matched = md.records.filter(r => normalizePhoneDigits(r.phone) === phone);
+      if (!matched.length) { alertBox.classList.add('hidden'); return; }
+      const labels = matched.map(r => (sMap[r.shiftId] ? sMap[r.shiftId].label : r.shiftId));
+      summaryEl.textContent = `已登記 ${matched.length} 個時段：${labels.join('、')}`;
+      alertBox.classList.remove('hidden');
+    }
     function handleApplicantInputChange() {
       const a = getApplicantFormData();
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(a)); } catch (e) {}
+      updateDuplicatePhoneAlert();
       renderRegisterView(); updateFloatingBar();
     }
-    function clearApplicantForm() { setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY); renderRegisterView(); updateFloatingBar(); }
+    function clearApplicantForm() { setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY); updateDuplicatePhoneAlert(); renderRegisterView(); updateFloatingBar(); }
     function hideRegistrationSuccessAlert() { justSubmittedPhone = ''; document.getElementById('registration-success-alert')?.classList.add('hidden'); }
     function showRegistrationSuccessAlert(text) {
       const box = document.getElementById('registration-success-alert');
@@ -861,6 +917,8 @@
       overviewViewMode = mode === 'calendar' ? 'calendar' : 'list';
       document.getElementById('overview-list-container').classList.toggle('hidden', overviewViewMode !== 'list');
       document.getElementById('overview-calendar-container').classList.toggle('hidden', overviewViewMode !== 'calendar');
+      document.getElementById('btn-overview-list').className = overviewViewMode === 'list' ? 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-amber-800 shadow-2xs transition' : 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-800 transition';
+      document.getElementById('btn-overview-calendar').className = overviewViewMode === 'calendar' ? 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-amber-800 shadow-2xs transition' : 'flex-1 sm:flex-none px-3 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:text-slate-800 transition';
       renderOverviewView();
     }
     function updateFloatingBar() {
@@ -894,7 +952,7 @@
             if (added > 0) {
               justSubmittedPhone = applicant.phone;
               showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`);
-              setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY);
+              setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY); updateDuplicatePhoneAlert();
             }
             renderAll();
             showToast(added > 0 ? `已完成報名！新增 ${added} 個護持時段` : '所選時段已額滿或重複', added > 0 ? 'success' : 'error');
@@ -916,7 +974,7 @@
           added++;
         });
         selectedShiftIds.clear();
-        if (added > 0) { saveState(true); justSubmittedPhone = applicant.phone; showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`); setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY); }
+        if (added > 0) { saveState(false); justSubmittedPhone = applicant.phone; showRegistrationSuccessAlert(`已完成報名！已登記 ${added} 個護持時段。`); setApplicantFormData({}); localStorage.removeItem(DRAFT_KEY); updateDuplicatePhoneAlert(); }
         renderAll();
         showToast(added > 0 ? `已完成報名！新增 ${added} 個護持時段` : '所選時段已額滿或重複', added > 0 ? 'success' : 'error');
       } finally {
@@ -972,9 +1030,9 @@
       }).join('');
     }
 
-    function executeOverviewSearch() { submittedOverviewQuery = (document.getElementById('overview-keyword-filter')?.value || '').trim(); renderOverviewView(); }
-    function clearOverviewSearch() { submittedOverviewQuery = ''; const el = document.getElementById('overview-keyword-filter'); if (el) el.value = ''; renderOverviewView(); }
-    function openSelfManageFromPhone() { switchTab('overview'); submittedOverviewQuery = (document.getElementById('applicant-phone')?.value || '').trim(); renderOverviewView(); }
+    function executeOverviewSearch() { submittedOverviewQuery = (document.getElementById('overview-keyword-filter')?.value || '').trim(); document.getElementById('overview-clear-search-btn')?.classList.toggle('hidden', !submittedOverviewQuery); renderOverviewView(); }
+    function clearOverviewSearch() { submittedOverviewQuery = ''; const el = document.getElementById('overview-keyword-filter'); if (el) el.value = ''; document.getElementById('overview-clear-search-btn')?.classList.add('hidden'); renderOverviewView(); }
+    function openSelfManageFromPhone() { switchTab('overview'); submittedOverviewQuery = (document.getElementById('applicant-phone')?.value || '').trim(); const el = document.getElementById('overview-keyword-filter'); if (el) el.value = submittedOverviewQuery; document.getElementById('overview-clear-search-btn')?.classList.toggle('hidden', !submittedOverviewQuery); renderOverviewView(); }
 
     function renderOverviewView() {
       const md = getCurrentMonthData();
@@ -996,11 +1054,11 @@
         if (slotF !== 'ALL' && s.slotWindow !== slotF) return false;
         if (!q) return true;
         const recs = md.records.filter(r => r.shiftId === s.id);
-        return recs.some(r => (r.volunteer || '').trim().toLowerCase() === q || (/^09\d{8}$/.test(qDigits) && normalizePhoneDigits(r.phone) === qDigits));
+        return recs.some(r => (r.volunteer || '').trim().toLowerCase() === q || (/^09\d{8}$/.test(qDigits) && normalizePhoneDigits(r.phone || r.phoneMasked) === qDigits));
       });
       document.getElementById('overview-table-body').innerHTML = filtered.map(s => {
         const recs = md.records.filter(r => r.shiftId === s.id), rem = Math.max(0, s.needed - recs.length);
-        const names = recs.length ? recs.map(r => `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-amber-50 text-amber-950 border border-amber-200 mr-1 mb-1">${escapeHtml(isAdminAuthenticated ? r.volunteer : maskVolunteerName(r.volunteer))} / ${escapeHtml(isAdminAuthenticated ? r.phone : maskPhoneNumber(r.phone))}</span>`).join('') : '<span class="text-xs text-slate-400">尚無登記</span>';
+        const names = recs.length ? recs.map(r => `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs bg-amber-50 text-amber-950 border border-amber-200 mr-1 mb-1">${escapeHtml(isAdminAuthenticated ? r.volunteer : maskVolunteerName(r.volunteer))} / ${escapeHtml(isAdminAuthenticated ? (r.phone || r.phoneMasked || '-') : (r.phoneMasked || maskPhoneNumber(r.phone)))}</span>`).join('') : '<span class="text-xs text-slate-400">尚無登記</span>';
         return `<tr><td class="py-3 px-4 text-xs font-bold">${escapeHtml(s.datePrefix)}</td><td class="py-3 px-4 text-xs">${escapeHtml(s.slotWindow)}（${s.hours}h）</td><td class="py-3 px-4 text-center text-xs">${recs.length} / ${s.needed}</td><td class="py-3 px-4">${names}</td><td class="py-3 px-4 text-center text-xs font-bold">${rem <= 0 ? '已額滿' : `尚需 ${rem} 人`}</td><td class="py-3 px-4 text-center">${recs.length ? `<button type="button" onclick="openSelfVerifyModal('${s.id}')" class="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold">我要修改</button>` : '-'}</td></tr>`;
       }).join('');
       document.getElementById('overview-calendar-container').innerHTML = renderOverviewCalendarMatrix(md, filtered);
@@ -1016,6 +1074,7 @@
       try {
         const resp = gasWebhookUrl ? await postGasAction('self_verify', { shiftId: pendingVerifyShiftId, phone }) : null;
         if (resp && resp.ok && resp.matches && resp.matches.length) {
+          saveSelfTokens(resp.matches);
           closeSelfVerifyModal();
           openSelfManageModal(resp.matches);
         } else {
@@ -1038,7 +1097,7 @@
       }).join('');
       listEl.innerHTML = matches.map(m => {
         const sh = sMap[m.shiftId];
-        const disabledAttr = m.checkedIn ? 'disabled' : '';
+        const token = m.selfToken || selfRecordTokens[m.id] || '';
         return `<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <div class="text-sm font-bold text-slate-800">${escapeHtml(sh ? sh.label : m.shiftId)}</div>
@@ -1047,8 +1106,8 @@
           ${m.checkedIn ? '<p class="text-xs text-slate-500">已簽到紀錄無法自行改期或取消，請洽執事。</p>' : `
             <div class="flex flex-col sm:flex-row gap-2">
               <select id="move-target-${m.id}" class="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs">${shiftOptions}</select>
-              <button type="button" onclick="confirmSelfMove('${m.id}', '${escapeHtml(m.selfToken || '')}')" class="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0">改期</button>
-              <button type="button" onclick="confirmSelfCancel('${m.id}', '${escapeHtml(m.selfToken || '')}')" class="px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold shrink-0">取消</button>
+              <button type="button" onclick="confirmSelfMove('${m.id}', '${escapeHtml(token)}')" class="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0">改期</button>
+              <button type="button" onclick="confirmSelfCancel('${m.id}', '${escapeHtml(token)}')" class="px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold shrink-0">取消</button>
             </div>
           `}
         </div>`;
@@ -1056,42 +1115,93 @@
       const modal = document.getElementById('self-manage-modal');
       modal.classList.remove('hidden'); modal.classList.add('flex');
     }
-    function closeSelfManageModal() {
-      const modal = document.getElementById('self-manage-modal');
-      modal?.classList.add('hidden'); modal?.classList.remove('flex');
-    }
+    function closeSelfManageModal() { const modal = document.getElementById('self-manage-modal'); modal?.classList.add('hidden'); modal?.classList.remove('flex'); }
     async function confirmSelfMove(recordId, selfToken) {
       const sel = document.getElementById(`move-target-${recordId}`);
       const targetShiftId = sel ? sel.value : '';
       if (!targetShiftId) return;
       if (!gasWebhookUrl) { showToast('尚未設定雲端網址，無法自助改期', 'error'); return; }
-      const resp = await postGasAction('self_move', { recordId, targetShiftId, selfToken });
-      if (resp && resp.ok) {
-        closeSelfManageModal();
-        await syncFromCloudNow(false);
-        showToast('已完成改期', 'success');
-      } else {
-        showToast(`改期失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
-      }
+      try {
+        const resp = await postGasAction('self_move', { recordId, targetShiftId, selfToken: selfToken || selfRecordTokens[recordId] || '' });
+        if (resp && resp.ok) {
+          closeSelfManageModal();
+          await syncFromCloudNow(false);
+          showToast('已完成改期', 'success');
+        } else {
+          showToast(`改期失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
+        }
+      } catch (e) { showToast('改期連線失敗，請稍後再試', 'error'); }
     }
     async function confirmSelfCancel(recordId, selfToken) {
       openModal('取消登記', '確定要取消此筆護持時段登記嗎？', async () => {
         if (!gasWebhookUrl) { showToast('尚未設定雲端網址，無法自助取消', 'error'); return; }
-        const resp = await postGasAction('self_cancel', { recordId, selfToken });
-        if (resp && resp.ok) {
-          closeSelfManageModal();
-          await syncFromCloudNow(false);
-          showToast('已取消登記', 'success');
-        } else {
-          showToast(`取消失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
-        }
+        try {
+          const resp = await postGasAction('self_cancel', { recordId, selfToken: selfToken || selfRecordTokens[recordId] || '' });
+          if (resp && resp.ok) {
+            delete selfRecordTokens[recordId];
+            saveSelfTokens();
+            closeSelfManageModal();
+            await syncFromCloudNow(false);
+            showToast('已取消登記', 'success');
+          } else {
+            showToast(`取消失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
+          }
+        } catch (e) { showToast('取消連線失敗，請稍後再試', 'error'); }
       });
     }
 
+    function openStationPinModal() {
+      document.getElementById('station-modal-pin-input').value = '';
+      document.getElementById('station-pin-error').classList.add('hidden');
+      const m = document.getElementById('station-pin-modal'); m.classList.remove('hidden'); m.classList.add('flex');
+    }
+    function closeStationPinModal() { const m = document.getElementById('station-pin-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
+    async function submitStationPinModal(e) {
+      e.preventDefault();
+      const pin = (document.getElementById('station-modal-pin-input').value || '').trim();
+      const err = document.getElementById('station-pin-error');
+      if (!gasWebhookUrl) { err.textContent = '尚未設定雲端網址'; err.classList.remove('hidden'); return; }
+      try {
+        const resp = await postGasAction('station_login', { pin });
+        if (resp && resp.ok && resp.token) {
+          saveStationToken(resp.token, resp.expiresInMs);
+          isStationDeviceLocked = true;
+          localStorage.setItem(STATION_LOCK_KEY, '1');
+          closeStationPinModal();
+          await syncFromCloudNow(false);
+          renderAll();
+          showToast('報到台已解鎖', 'success');
+        } else {
+          err.textContent = resp && resp.error === 'TOO_MANY_ATTEMPTS' ? '嘗試次數過多，請稍後再試' : '簽到碼錯誤';
+          err.classList.remove('hidden');
+        }
+      } catch (ex) { err.textContent = '驗證連線失敗'; err.classList.remove('hidden'); }
+    }
+
+    async function performStationAttendance(recId, action) {
+      if (!gasWebhookUrl) { showToast('尚未設定雲端網址', 'error'); return; }
+      const token = isAdminAuthenticated ? adminSessionToken : stationSessionToken;
+      if (!token) { openStationPinModal(); return; }
+      try {
+        const resp = await postGasAction(action, { recordIds: [recId], stationId: stationDeviceId }, token);
+        if (resp && resp.ok) {
+          if (Number(resp.updated || 0) === 0) {
+            showToast('非今日護持時段或尚未簽到，無法更新', 'error');
+            return;
+          }
+          await syncFromCloudNow(false);
+          showToast(action === 'attendance_checkin' ? '已完成簽到' : '已完成簽退', 'success');
+        } else {
+          showToast(`更新失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
+        }
+      } catch (e) { showToast('出勤連線失敗', 'error'); }
+    }
+
     function renderAttendanceView() {
-      const allowed = Boolean(isStationDeviceLocked || isAdminAuthenticated);
-      document.getElementById('tab-attendance')?.classList.toggle('hidden', !allowed);
-      document.getElementById('station-lock-banner')?.classList.toggle('hidden', allowed);
+      const canOperateStation = Boolean(isAdminAuthenticated || (isStationDeviceLocked && stationSessionToken));
+      const canViewTab = Boolean(isAdminAuthenticated || isStationDeviceLocked);
+      document.getElementById('tab-attendance')?.classList.toggle('hidden', !canViewTab);
+      document.getElementById('station-lock-banner')?.classList.toggle('hidden', canOperateStation);
       const md = getCurrentMonthData();
       const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const dateSel = document.getElementById('attendance-date-filter');
@@ -1106,38 +1216,50 @@
       }
       const dateF = dateSel ? dateSel.value : 'ALL';
       const kw = (document.getElementById('attendance-keyword-filter')?.value || '').trim().toLowerCase();
+
+      // Name chips
+      const names = Array.from(new Set(md.records.map(r => r.volunteer).filter(Boolean)));
+      const chipsEl = document.getElementById('attendance-name-chips');
+      if (chipsEl) {
+        chipsEl.innerHTML = names.slice(0, 30).map(n => {
+          const active = attendanceSelectedName === n;
+          return `<button type="button" onclick="attendanceSelectedName = attendanceSelectedName === '${escapeHtml(n)}' ? '' : '${escapeHtml(n)}'; renderAttendanceView();" class="px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 border ${active ? 'bg-amber-700 text-white border-amber-700' : 'bg-white text-slate-700 border-slate-200'}">${escapeHtml(n)}</button>`;
+        }).join('');
+      }
+
       const rows = md.records.filter(r => {
         const s = sMap[r.shiftId];
         if (dateF !== 'ALL' && (!s || s.dateKey !== dateF)) return false;
-        if (kw && !`${r.volunteer||''} ${r.phone||''}`.toLowerCase().includes(kw)) return false;
+        if (attendanceSelectedName && r.volunteer !== attendanceSelectedName) return false;
+        if (kw && !`${r.volunteer||''} ${r.phone||r.phoneMasked||''}`.toLowerCase().includes(kw)) return false;
         return true;
       });
       const badge = document.getElementById('attendance-count-badge');
       if (badge) badge.textContent = `共 ${rows.length} 筆紀錄`;
       const container = document.getElementById('attendance-cards-container');
       if (!container) return;
-      if (!allowed) {
+      if (!canViewTab) {
         container.innerHTML = '<div class="col-span-full text-center text-xs text-slate-400 py-6">請先由執事解鎖報到台裝置或登入管理員後台。</div>';
         return;
       }
       container.innerHTML = rows.length ? rows.map(r => {
         const s = sMap[r.shiftId];
         const st = r.attendance || 'PENDING';
+        const checkedIn = Boolean(r.checkInTime);
+        const checkedOut = Boolean(r.checkOutTime);
         return `<div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
           <div class="flex items-center justify-between">
-            <div class="font-bold text-slate-800 text-sm">${escapeHtml(r.volunteer||'')} <span class="text-xs font-normal text-slate-500">${escapeHtml(maskPhoneNumber(r.phone||''))}</span></div>
-            <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">${st==='PRESENT'?'已出席':(st==='ABSENT'?'未出席':'待出席')}</span>
+            <div class="font-bold text-slate-800 text-sm">${escapeHtml(r.volunteer||'')} <span class="text-xs font-normal text-slate-500">${escapeHtml(r.phoneMasked || maskPhoneNumber(r.phone||''))}</span></div>
+            <span class="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">${checkedOut?'已簽退':(checkedIn?'已簽到':(st==='PRESENT'?'已出席':(st==='ABSENT'?'未出席':'待出席')))}</span>
           </div>
-          <div class="text-xs text-slate-600">${escapeHtml(s?s.label:r.shiftId)}</div>
+          <div class="text-xs text-slate-600">${escapeHtml(s?s.label:r.shiftId)}（${r.checkInTime||'--:--'} / ${r.checkOutTime||'--:--'}）</div>
           <div class="flex items-center gap-2 pt-1">
-            <button type="button" onclick="setRecordAttendanceStatus('${r.id}','PRESENT')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">簽到（已出席）</button>
-            <button type="button" onclick="setRecordAttendanceStatus('${r.id}','ABSENT')" class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold">未出席</button>
+            <button type="button" ${!canOperateStation || checkedIn ? 'disabled' : ''} onclick="performStationAttendance('${r.id}','attendance_checkin')" class="px-3 py-1.5 rounded-lg bg-emerald-600 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold">簽到</button>
+            <button type="button" ${!canOperateStation || !checkedIn || checkedOut ? 'disabled' : ''} onclick="performStationAttendance('${r.id}','attendance_checkout')" class="px-3 py-1.5 rounded-lg bg-amber-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold">簽退</button>
           </div>
         </div>`;
       }).join('') : '<div class="col-span-full text-center text-xs text-slate-400 py-6">目前尚無出勤紀錄</div>';
     }
-
-    let selectedAdminRecordIds = new Set();
 
     function getPostRegRemindersList() {
       if (!appState || !Array.isArray(appState.postRegReminders)) return DEFAULT_POST_REG_REMINDERS.slice();
@@ -1149,10 +1271,7 @@
       if (countEl) countEl.textContent = `共 ${list.length} 則`;
       const container = document.getElementById('admin-post-reg-reminders-list');
       if (!container) return;
-      if (!list.length) {
-        container.innerHTML = '<div class="text-xs text-slate-400 py-3 text-center border border-dashed border-slate-200 rounded-xl">尚未設定提醒文字</div>';
-        return;
-      }
+      if (!list.length) { container.innerHTML = '<div class="text-xs text-slate-400 py-3 text-center border border-dashed border-slate-200 rounded-xl">尚未設定提醒文字</div>'; return; }
       container.innerHTML = list.map((txt, idx) => `
         <div class="flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/40 px-3 py-2">
           <span class="text-xs font-bold text-amber-950 w-6 shrink-0">${idx + 1}.</span>
@@ -1173,19 +1292,17 @@
       appState.postRegReminders = list;
       appState.postRegRemindersUpdatedTs = Date.now();
       if (input) input.value = '';
-      saveState(true);
-      renderPostRegRemindersAdmin();
-      showToast('已新增提醒文字', 'success');
+      saveState(true); renderPostRegRemindersAdmin(); showToast('已新增提醒文字', 'success');
     }
     function updatePostRegReminder(idx, val) {
       if (!isAdminAuthenticated) return;
       const list = getPostRegRemindersList();
       const trimmed = String(val || '').trim();
-      if (!trimmed) { list.splice(idx, 1); } else { list[idx] = trimmed; }
+      if (!trimmed) { showToast('提醒文字不可為空，若要移除請按刪除', 'error'); renderPostRegRemindersAdmin(); return; }
+      list[idx] = trimmed;
       appState.postRegReminders = list;
       appState.postRegRemindersUpdatedTs = Date.now();
-      saveState(true);
-      renderPostRegRemindersAdmin();
+      saveState(true); renderPostRegRemindersAdmin(); showToast('已更新提醒文字', 'success');
     }
     function movePostRegReminder(idx, delta) {
       if (!isAdminAuthenticated) return;
@@ -1195,8 +1312,7 @@
       const tmp = list[idx]; list[idx] = list[target]; list[target] = tmp;
       appState.postRegReminders = list;
       appState.postRegRemindersUpdatedTs = Date.now();
-      saveState(true);
-      renderPostRegRemindersAdmin();
+      saveState(true); renderPostRegRemindersAdmin();
     }
     function deletePostRegReminder(idx) {
       if (!isAdminAuthenticated) return;
@@ -1204,9 +1320,7 @@
       list.splice(idx, 1);
       appState.postRegReminders = list;
       appState.postRegRemindersUpdatedTs = Date.now();
-      saveState(true);
-      renderPostRegRemindersAdmin();
-      showToast('已刪除提醒文字', 'success');
+      saveState(true); renderPostRegRemindersAdmin(); showToast('已刪除提醒文字', 'success');
     }
 
     function resetAdminAttendanceFilters() {
@@ -1227,8 +1341,7 @@
       rec.attendance = status;
       rec.approvedHours = status === 'PRESENT' ? (shift ? shift.hours : (rec.approvedHours || 3)) : 0;
       rec.updatedAt = Date.now();
-      saveState(true);
-      renderAdminView();
+      saveState(true); renderAdminView();
     }
     function setRecordApprovedHours(recId, hours) {
       if (!isAdminAuthenticated) return;
@@ -1236,8 +1349,7 @@
       if (!rec) return;
       rec.approvedHours = Math.max(0, Number(hours) || 0);
       rec.updatedAt = Date.now();
-      saveState(true);
-      renderAdminView();
+      saveState(true); renderAdminView();
     }
     function setRecordAdminNote(recId, note) {
       if (!isAdminAuthenticated) return;
@@ -1247,10 +1359,7 @@
       rec.updatedAt = Date.now();
       saveState(true);
     }
-    function toggleSelectAdminRecord(recId, checked) {
-      if (checked) selectedAdminRecordIds.add(recId); else selectedAdminRecordIds.delete(recId);
-      updateBatchDeleteButtonUI();
-    }
+    function toggleSelectAdminRecord(recId, checked) { if (checked) selectedAdminRecordIds.add(recId); else selectedAdminRecordIds.delete(recId); updateBatchDeleteButtonUI(); }
     function toggleSelectAllAdminRecords(checked) {
       const md = getCurrentMonthData();
       const filtered = getFilteredAdminRecords(md);
@@ -1273,9 +1382,7 @@
         appState.deletedRecords = appState.deletedRecords || {};
         appState.deletedRecords[recId] = Date.now();
         selectedAdminRecordIds.delete(recId);
-        saveState(true);
-        renderAll();
-        showToast('已刪除報名紀錄', 'success');
+        saveState(true); renderAll(); showToast('已刪除報名紀錄', 'success');
       });
     }
     function deleteSelectedRecords() {
@@ -1288,9 +1395,7 @@
         md.records = md.records.filter(r => !idSet.has(r.id));
         appState.deletedRecords = appState.deletedRecords || {};
         ids.forEach(id => { appState.deletedRecords[id] = nowTs; selectedAdminRecordIds.delete(id); });
-        saveState(true);
-        renderAll();
-        showToast(`已刪除 ${ids.length} 筆紀錄`, 'success');
+        saveState(true); renderAll(); showToast(`已刪除 ${ids.length} 筆紀錄`, 'success');
       });
     }
     function getFilteredAdminRecords(md) {
@@ -1319,11 +1424,15 @@
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }
+    function escapeSheetCell(v) {
+      const s = String(v ?? '');
+      return escapeHtml(/^[=+\-@\t\r]/.test(s) ? "'" + s : s);
+    }
     function exportRecordsExcel() {
       const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const rows = md.records.map(r => {
         const s = sMap[r.shiftId];
-        return `<tr><td>${escapeHtml(r.timestamp||'')}</td><td>${escapeHtml(r.volunteer||'')}</td><td>${escapeHtml(r.phone||'')}</td><td>${escapeHtml(r.emergencyContact||'')}</td><td>${escapeHtml(r.emergencyPhone||'')}</td><td>${escapeHtml(r.participated||'')}</td><td>${escapeHtml(s?s.label:r.shiftId)}</td></tr>`;
+        return `<tr><td>${escapeSheetCell(r.timestamp||'')}</td><td>${escapeSheetCell(r.volunteer||'')}</td><td>${escapeSheetCell(r.phone||'')}</td><td>${escapeSheetCell(r.emergencyContact||'')}</td><td>${escapeSheetCell(r.emergencyPhone||'')}</td><td>${escapeSheetCell(r.participated||'')}</td><td>${escapeSheetCell(s?s.label:r.shiftId)}</td></tr>`;
       }).join('');
       downloadFile('菩薩寺臘八粥報名明細_2027.xls', 'application/vnd.ms-excel;charset=utf-8', `<html><head><meta charset="utf-8"/></head><body><table border="1"><tr><th>時間</th><th>姓名</th><th>手機</th><th>緊急聯絡人</th><th>緊急手機</th><th>參與過</th><th>時段</th></tr>${rows}</table></body></html>`);
     }
@@ -1331,7 +1440,7 @@
       const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const rows = md.records.map(r => {
         const s = sMap[r.shiftId];
-        return `<tr><td>${escapeHtml(r.volunteer||'')}</td><td>${escapeHtml(r.phone||'')}</td><td>${escapeHtml(r.participated||'')}</td><td>${escapeHtml(s?s.label:r.shiftId)}</td><td>${escapeHtml(r.attendance||'PENDING')}</td><td>${Number(r.approvedHours||0)}</td><td>${escapeHtml(r.note||'')}</td></tr>`;
+        return `<tr><td>${escapeSheetCell(r.volunteer||'')}</td><td>${escapeSheetCell(r.phone||'')}</td><td>${escapeSheetCell(r.participated||'')}</td><td>${escapeSheetCell(s?s.label:r.shiftId)}</td><td>${escapeSheetCell(r.attendance||'PENDING')}</td><td>${Number(r.approvedHours||0)}</td><td>${escapeSheetCell(r.note||'')}</td></tr>`;
       }).join('');
       downloadFile('菩薩寺臘八粥出勤與時數_2027.xls', 'application/vnd.ms-excel;charset=utf-8', `<html><head><meta charset="utf-8"/></head><body><table border="1"><tr><th>姓名</th><th>手機</th><th>參與過</th><th>時段</th><th>狀態</th><th>核定時數</th><th>備註</th></tr>${rows}</table></body></html>`);
     }
@@ -1340,7 +1449,7 @@
       const lines = ['姓名,手機,參與過,時段,狀態,核定時數,備註'];
       md.records.forEach(r => {
         const s = sMap[r.shiftId];
-        const vals = [r.volunteer, r.phone, r.participated, s?s.label:r.shiftId, r.attendance||'PENDING', Number(r.approvedHours||0), r.note||''].map(v => `"${String(v||'').replace(/"/g,'""')}"`);
+        const vals = [r.volunteer, r.phone, r.participated, s?s.label:r.shiftId, r.attendance||'PENDING', Number(r.approvedHours||0), r.note||''].map(sanitizeCsvCell);
         lines.push(vals.join(','));
       });
       downloadFile('菩薩寺臘八粥出勤與時數_2027.csv', 'text/csv;charset=utf-8', '\uFEFF' + lines.join('\n'));
@@ -1350,9 +1459,11 @@
       if (!isAdminAuthenticated) return;
       document.getElementById('gas-webhook-url').value = gasWebhookUrl;
       document.getElementById('resident-notice-textarea').value = appState.residentNotice;
+      document.getElementById('admin-notice-updated').textContent = appState.residentNoticeUpdatedAt ? `更新：${appState.residentNoticeUpdatedAt}` : '';
       document.getElementById('station-device-id').textContent = stationDeviceId;
       document.getElementById('station-mode-toggle').checked = isStationDeviceLocked;
       document.getElementById('station-mode-toggle-label').textContent = isStationDeviceLocked ? '已鎖定為報到台裝置' : '此裝置未鎖定為報到台';
+      updatePendingQueueBadge();
       renderPostRegRemindersAdmin();
 
       const md = getCurrentMonthData();
@@ -1369,7 +1480,6 @@
         sel.value = prev;
       });
 
-      // Attendance table
       const attDate = document.getElementById('admin-att-date-filter')?.value || 'ALL';
       const attStatus = document.getElementById('admin-att-status-filter')?.value || 'ALL';
       const attPart = document.getElementById('admin-att-participated-filter')?.value || 'ALL';
@@ -1405,7 +1515,6 @@
         </tr>`;
       }).join('') : '<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">查無符合條件的出勤紀錄</td></tr>';
 
-      // Records table
       const recRows = getFilteredAdminRecords(md);
       document.getElementById('record-count-badge').textContent = `共 ${md.records.length} 筆`;
       document.getElementById('admin-rec-filter-summary').textContent = `顯示 ${recRows.length} / ${md.records.length} 筆`;
@@ -1425,7 +1534,6 @@
         </tr>`;
       }).join('') : '<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">查無符合條件的報名紀錄</td></tr>';
 
-      // Quotas table
       const qDate = document.getElementById('admin-quota-date-filter')?.value || 'ALL';
       const qShifts = md.shifts.filter(s => qDate === 'ALL' || s.dateKey === qDate);
       document.getElementById('admin-shift-quotas-body').innerHTML = qShifts.map(s => {
@@ -1445,7 +1553,14 @@
 
     function switchTab(tab) {
       activeTab = (tab === 'admin' && !isAdminAuthenticated) ? 'register' : tab;
-      ['register','overview','attendance','admin'].forEach(k => document.getElementById(`view-${k}`)?.classList.toggle('hidden', k !== activeTab));
+      ['register','overview','attendance','admin'].forEach(k => {
+        document.getElementById(`view-${k}`)?.classList.toggle('hidden', k !== activeTab);
+        const btn = document.getElementById(`tab-${k}`);
+        if (btn) {
+          const isActive = k === activeTab;
+          btn.className = `tab-btn flex-1 md:flex-none px-3 sm:px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition whitespace-nowrap touch-btn ${isActive ? 'bg-white text-amber-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'} ${k === 'admin' ? 'inline-flex items-center justify-center gap-1.5' : ''}`;
+        }
+      });
       document.getElementById('floating-action-bar')?.classList.toggle('hidden', activeTab !== 'register');
       updateFloatingBar();
       if (activeTab === 'overview') renderOverviewView();
@@ -1468,6 +1583,10 @@
       document.getElementById('auth-modal-title').textContent = '修改管理密碼';
       document.getElementById('old-password-group').classList.remove('hidden');
       document.getElementById('confirm-password-group').classList.remove('hidden');
+      document.getElementById('old-admin-password').value = '';
+      document.getElementById('admin-password-input').value = '';
+      document.getElementById('confirm-admin-password').value = '';
+      document.getElementById('auth-error-msg').classList.add('hidden');
       const m = document.getElementById('admin-auth-modal'); m.classList.remove('hidden'); m.classList.add('flex');
     }
     function closeAuthModal() { const m = document.getElementById('admin-auth-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
@@ -1479,7 +1598,7 @@
         if (!gasWebhookUrl) { errEl.textContent = '請先設定 GAS 網址'; errEl.classList.remove('hidden'); return; }
         const resp = await postGasAction('admin_login', { password: pass });
         if (resp && resp.ok && resp.token) { saveAdminToken(resp.token, resp.expiresInMs); closeAuthModal(); await syncFromCloudNow(false); switchTab('admin'); renderAll(); showToast('已登入管理員後台', 'success'); }
-        else { errEl.textContent = '密碼錯誤或後端尚未設定管理員雜湊'; errEl.classList.remove('hidden'); }
+        else { errEl.textContent = resp && resp.error === 'TOO_MANY_ATTEMPTS' ? '嘗試次數過多，請稍後再試' : '密碼錯誤或後端尚未設定管理員雜湊'; errEl.classList.remove('hidden'); }
         return;
       }
       const oldPass = (document.getElementById('old-admin-password').value || '').trim();
@@ -1487,7 +1606,7 @@
       if (pass !== conf) { errEl.textContent = '新密碼不一致'; errEl.classList.remove('hidden'); return; }
       const resp = await postGasAction('change_password', { currentPassword: oldPass, newPassword: pass }, adminSessionToken);
       if (resp && resp.ok) { closeAuthModal(); showToast('密碼已更新', 'success'); }
-      else { errEl.textContent = '更新失敗（需至少 8 碼）'; errEl.classList.remove('hidden'); }
+      else { errEl.textContent = '更新失敗（需至少 8 碼且目前密碼正確）'; errEl.classList.remove('hidden'); }
     }
     function logoutAdmin() { saveAdminToken(''); switchTab('register'); renderAll(); showToast('已登出', 'success'); }
 
@@ -1496,31 +1615,37 @@
       isStationDeviceLocked = Boolean(locked);
       localStorage.setItem(STATION_LOCK_KEY, isStationDeviceLocked ? '1' : '0');
       if (isStationDeviceLocked && gasWebhookUrl) {
-        postGasAction('station_login', { pin: (document.getElementById('station-pin-input')?.value || '').trim() }, adminSessionToken).then(r => { if (r && r.ok && r.token) saveStationToken(r.token, r.expiresInMs); }).catch(() => {});
+        postGasAction('station_login', { pin: (document.getElementById('station-pin-input')?.value || '').trim() }, adminSessionToken)
+          .then(r => { if (r && r.ok && r.token) saveStationToken(r.token, r.expiresInMs); })
+          .catch(() => {});
       } else saveStationToken('');
       renderAttendanceView();
     }
-    function saveStationPinCode() {
+    async function saveStationPinCode() {
       if (!isAdminAuthenticated) return;
       const pin = (document.getElementById('station-pin-input')?.value || '').trim();
       appState.stationPinCode = pin; saveState(false);
-      if (gasWebhookUrl && adminSessionToken) postGasAction('set_station_pin', { pin }, adminSessionToken).catch(() => {});
-      showToast('已更新簽到碼', 'success');
+      if (gasWebhookUrl && adminSessionToken) {
+        try {
+          const r = await postGasAction('set_station_pin', { pin }, adminSessionToken);
+          if (r && r.ok) showToast('已更新並同步簽到碼', 'success');
+          else showToast('簽到碼同步失敗', 'error');
+        } catch (e) { showToast('簽到碼同步連線失敗', 'error'); }
+      } else showToast('已更新本機簽到碼', 'success');
     }
     async function copyStationModeLink() {
       const base = location.href.split('?')[0].split('#')[0];
       const url = `${base}?station=1`;
       const copied = await copyTextWithFallback(url);
-      if (copied) {
-        showToast('已複製報到台連結', 'success');
-      } else {
-        window.prompt('無法自動複製，請手動複製報到台連結：', url);
-        showToast('自動複製失敗，已開啟手動複製視窗', 'error');
-      }
+      if (copied) showToast('已複製報到台連結', 'success');
+      else { window.prompt('無法自動複製，請手動複製報到台連結：', url); showToast('自動複製失敗，已開啟手動複製視窗', 'error'); }
     }
     function saveCloudConfig() {
       if (!isAdminAuthenticated) return;
-      gasWebhookUrl = (document.getElementById('gas-webhook-url').value || '').trim();
+      const url = (document.getElementById('gas-webhook-url').value || '').trim();
+      const err = validateGasUrl(url);
+      if (err) { showToast(err, 'error'); return; }
+      gasWebhookUrl = url;
       localStorage.setItem(CLOUD_CONFIG_KEY, gasWebhookUrl);
       updateCloudStatusUI();
       showToast('已儲存雲端連結', 'success');
@@ -1546,8 +1671,9 @@
     async function testAndPushCloud() { saveCloudConfig(); await pushStateToCloud(true, true); }
     async function syncFromCloudNow(showFeedback = false) {
       if (!gasWebhookUrl) return;
-      const action = isAdminAuthenticated && adminSessionToken ? 'admin_state' : 'public_state';
-      const token = isAdminAuthenticated && adminSessionToken ? adminSessionToken : '';
+      let action = 'public_state', token = '';
+      if (isAdminAuthenticated && adminSessionToken) { action = 'admin_state'; token = adminSessionToken; }
+      else if (isStationDeviceLocked && stationSessionToken) { action = 'station_state'; token = stationSessionToken; }
       const res = await fetch(`${gasWebhookUrl}?action=${action}&token=${encodeURIComponent(token)}&t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       if (data && data.state) {
@@ -1567,11 +1693,8 @@
     function saveResidentNotice() { if (!isAdminAuthenticated) return; appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim() || DEFAULT_RESIDENT_NOTICE; appState.residentNoticeUpdatedAt = formatNowTimestamp(); appState.residentNoticeUpdatedTs = Date.now(); saveState(true); renderAll(); showToast('已發布公告', 'success'); }
     function updateCloudStatusUI() {
       const pill = document.getElementById('cloud-sync-pill'), dot = document.getElementById('cloud-sync-dot'), lbl = document.getElementById('cloud-sync-label'), badge = document.getElementById('admin-cloud-status');
-      const isGuestView = !isAdminAuthenticated; // 若還有報到台角色，可改成 !isAdminAuthenticated && !isStationAuthenticated
-      if (pill) {
-        pill.classList.toggle('hidden', isGuestView);
-        pill.classList.toggle('inline-flex', !isGuestView);
-      }
+      const isGuestView = !isAdminAuthenticated && !(isStationDeviceLocked && stationSessionToken);
+      if (pill) { pill.classList.toggle('hidden', isGuestView); pill.classList.toggle('inline-flex', !isGuestView); }
       const ok = Boolean(gasWebhookUrl);
       if (dot) dot.className = 'w-2 h-2 rounded-full ' + (ok ? 'bg-emerald-500' : 'bg-slate-400');
       if (lbl) lbl.textContent = ok ? '雲端已連結' : '本機模式';
@@ -1579,7 +1702,7 @@
     }
     function showCloudBlockedReason() {
       if (cloudBlockedReason) { showToast(cloudBlockedReason, 'error'); return; }
-      showToast(gasWebhookUrl ? '雲端同步運作中（未設定時請於後台或 DEFAULT_GAS_WEBHOOK_URL 設定）' : '目前為本機模式（未設定雲端網址）', gasWebhookUrl ? 'success' : 'error');
+      showToast(gasWebhookUrl ? '雲端同步運作中' : '目前為本機模式（未設定雲端網址）', gasWebhookUrl ? 'success' : 'error');
     }
     function showToast(msg, type = 'success') {
       const t = document.getElementById('toast'), i = document.getElementById('toast-inner');
@@ -1591,11 +1714,19 @@
     function closeModal() { const m = document.getElementById('confirm-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function renderAll() {
       document.getElementById('resident-notice-content').textContent = appState.residentNotice;
+      const upd = document.getElementById('resident-notice-updated');
+      if (upd) {
+        upd.textContent = appState.residentNoticeUpdatedAt ? `更新：${appState.residentNoticeUpdatedAt}` : '';
+        upd.classList.toggle('hidden', !appState.residentNoticeUpdatedAt);
+      }
+      document.getElementById('station-mode-pill')?.classList.toggle('hidden', !isStationDeviceLocked);
+      document.getElementById('station-mode-pill')?.classList.toggle('inline-flex', isStationDeviceLocked);
       document.getElementById('floating-action-bar')?.classList.toggle('hidden', activeTab !== 'register');
       document.getElementById('admin-tab-label').textContent = isAdminAuthenticated ? '管理員後台' : '後台管理登入';
+      document.getElementById('admin-lock-icon')?.classList.toggle('text-emerald-600', isAdminAuthenticated);
       updateCloudStatusUI(); renderRegisterView(); renderAttendanceView(); renderOverviewView(); renderAdminView(); updateFloatingBar();
     }
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeAuthModal(); closeSelfVerifyModal(); closeSelfManageModal(); } });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeAuthModal(); closeSelfVerifyModal(); closeSelfManageModal(); closeStationPinModal(); } });
     window.addEventListener('DOMContentLoaded', () => {
       stationDeviceId = getOrCreateStationDeviceId();
       loadSessionTokens();
@@ -1605,16 +1736,12 @@
       const validSaved = validateGasUrl(savedGas) === '' ? savedGas : '';
       const validDefault = validateGasUrl(defaultGas) === '' ? defaultGas : '';
       gasWebhookUrl = validSaved || validDefault;
-      if (!validSaved && validDefault) {
-        try { localStorage.setItem(CLOUD_CONFIG_KEY, validDefault); } catch (e) {}
-      }
-      // 避免透過分享連結外擴後端端點；若網址帶 ?gas= 僅在未設定任何雲端網址時做一次清理提示
-      if (params.has('gas')) {
-        cloudBlockedReason = '分享連結已停用 ?gas= 參數，請由後台設定或於 DEFAULT_GAS_WEBHOOK_URL 填入正式網址。';
-      }
+      if (!validSaved && validDefault) { try { localStorage.setItem(CLOUD_CONFIG_KEY, validDefault); } catch (e) {} }
+      if (params.has('gas')) { cloudBlockedReason = '分享連結已停用 ?gas= 參數，請由後台設定或於 DEFAULT_GAS_WEBHOOK_URL 填入正式網址。'; }
       isStationDeviceLocked = params.get('station') === '1' || localStorage.getItem(STATION_LOCK_KEY) === '1';
       loadState();
       try { const d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); if (d) setApplicantFormData(d); } catch (e) {}
+      updateDuplicatePhoneAlert();
       renderAll();
       if (gasWebhookUrl) syncFromCloudNow(false).catch(() => {});
     });
