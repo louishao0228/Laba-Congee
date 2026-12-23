@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https:; connect-src 'self' https:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com;" />
   <title>菩薩寺平安臘八粥行者報名系統</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -478,7 +478,7 @@
   </div>
 
   <!-- Modals -->
-  <div id="admin-auth-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+  <div id="admin-auth-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
       <h3 id="auth-modal-title" class="text-lg font-bold text-slate-800 mb-1">後台管理登入</h3>
       <p class="text-xs text-slate-500 mb-4">請輸入管理密碼以進入後台。</p>
@@ -495,7 +495,7 @@
     </div>
   </div>
 
-  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+  <div id="confirm-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
       <h3 id="modal-title" class="text-lg font-bold text-slate-800 mb-2">確認操作</h3>
       <p id="modal-message" class="text-sm text-slate-600 mb-6 leading-relaxed"></p>
@@ -506,7 +506,7 @@
     </div>
   </div>
 
-  <div id="self-verify-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+  <div id="self-verify-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true">
     <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100 space-y-4">
       <div><h3 class="text-lg font-bold text-slate-800">驗證手機號碼</h3><p id="self-verify-subtitle" class="text-xs text-slate-500 mt-0.5">請輸入您報名時填寫的手機號碼。</p></div>
       <form onsubmit="submitSelfVerifyModal(event)" class="space-y-3">
@@ -518,6 +518,23 @@
           <button type="submit" id="self-verify-submit-btn" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-sm font-bold">驗證</button>
         </div>
       </form>
+    </div>
+  </div>
+
+
+  <div id="self-manage-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="self-manage-title">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-100 space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 id="self-manage-title" class="text-lg font-bold text-slate-800">修改或取消登記</h3>
+          <p id="self-manage-subtitle" class="text-xs text-slate-500 mt-0.5">驗證成功，可改期至其他時段或取消預約。</p>
+        </div>
+        <button type="button" onclick="closeSelfManageModal()" class="text-slate-400 hover:text-slate-700 text-sm font-bold px-2 py-1">✕</button>
+      </div>
+      <div id="self-manage-records" class="space-y-2.5 max-h-72 overflow-y-auto"></div>
+      <div class="flex justify-end pt-1">
+        <button type="button" onclick="closeSelfManageModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 text-sm font-semibold">關閉</button>
+      </div>
     </div>
   </div>
 
@@ -660,9 +677,13 @@
       const remaining = [];
       for (const item of q) {
         try {
-          const body = new URLSearchParams({ payload: JSON.stringify({ action: 'sync_state', token: adminSessionToken || '', updatedAt: item.ts || Date.now(), forceOverwrite: Boolean(item.forceOverwrite), state: item.state }) });
-          await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: body.toString() });
-          okCount++;
+          const resp = await postGasAction('sync_state', {
+            updatedAt: item.ts || Date.now(),
+            forceOverwrite: Boolean(item.forceOverwrite),
+            state: item.state
+          }, adminSessionToken);
+          if (resp && resp.ok) okCount++;
+          else remaining.push(item);
         } catch (e) {
           remaining.push(item);
         }
@@ -672,7 +693,7 @@
     }
     function generateVolunteerShareLink() {
       const base = location.href.split('?')[0];
-      const url = gasWebhookUrl ? `${base}?gas=${encodeURIComponent(gasWebhookUrl)}` : base;
+      const url = base;
       navigator.clipboard?.writeText(url).catch(() => {});
       showToast('已複製行者分享連結', 'success');
     }
@@ -955,14 +976,81 @@
     async function submitSelfVerifyModal(e) {
       e.preventDefault();
       const phone = normalizePhoneDigits(document.getElementById('self-modal-phone-input').value);
-      if (!/^09\d{8}$/.test(phone)) { const err = document.getElementById('self-verify-error'); err.textContent = '請輸入 09 開頭 10 碼手機'; err.classList.remove('hidden'); return; }
-      const resp = gasWebhookUrl ? await postGasAction('self_verify', { shiftId: pendingVerifyShiftId, phone }) : null;
-      if (resp && resp.ok && resp.matches && resp.matches.length) {
-        showToast(`已驗證 ${resp.matches.length} 筆登記`, 'success');
-        closeSelfVerifyModal();
-      } else {
-        const err = document.getElementById('self-verify-error'); err.textContent = '查無符合的登記紀錄'; err.classList.remove('hidden');
+      const err = document.getElementById('self-verify-error');
+      if (!/^09\d{8}$/.test(phone)) { err.textContent = '請輸入 09 開頭 10 碼手機'; err.classList.remove('hidden'); return; }
+      try {
+        const resp = gasWebhookUrl ? await postGasAction('self_verify', { shiftId: pendingVerifyShiftId, phone }) : null;
+        if (resp && resp.ok && resp.matches && resp.matches.length) {
+          closeSelfVerifyModal();
+          openSelfManageModal(resp.matches);
+        } else {
+          err.textContent = (resp && resp.error === 'LOCKED_TEMPORARILY') ? '嘗試次數過多，請稍後再試' : '查無符合的登記紀錄';
+          err.classList.remove('hidden');
+        }
+      } catch (ex) {
+        err.textContent = '驗證連線失敗，請稍後再試';
+        err.classList.remove('hidden');
       }
+    }
+    function openSelfManageModal(matches) {
+      const md = getCurrentMonthData();
+      const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const listEl = document.getElementById('self-manage-records');
+      if (!listEl) return;
+      const shiftOptions = md.shifts.map(s => {
+        const rem = Math.max(0, s.needed - getShiftBookedCount(md, s.id));
+        return `<option value="${s.id}" ${rem <= 0 ? 'disabled' : ''}>${escapeHtml(s.label)} (${rem <= 0 ? '已額滿' : `尚需 ${rem} 人`})</option>`;
+      }).join('');
+      listEl.innerHTML = matches.map(m => {
+        const sh = sMap[m.shiftId];
+        const disabledAttr = m.checkedIn ? 'disabled' : '';
+        return `<div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-sm font-bold text-slate-800">${escapeHtml(sh ? sh.label : m.shiftId)}</div>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${m.checkedIn ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'}">${m.checkedIn ? '已簽到' : '可修改'}</span>
+          </div>
+          ${m.checkedIn ? '<p class="text-xs text-slate-500">已簽到紀錄無法自行改期或取消，請洽執事。</p>' : `
+            <div class="flex flex-col sm:flex-row gap-2">
+              <select id="move-target-${m.id}" class="flex-1 px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-xs">${shiftOptions}</select>
+              <button type="button" onclick="confirmSelfMove('${m.id}', '${escapeHtml(m.selfToken || '')}')" class="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0">改期</button>
+              <button type="button" onclick="confirmSelfCancel('${m.id}', '${escapeHtml(m.selfToken || '')}')" class="px-3 py-2 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold shrink-0">取消</button>
+            </div>
+          `}
+        </div>`;
+      }).join('');
+      const modal = document.getElementById('self-manage-modal');
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+    }
+    function closeSelfManageModal() {
+      const modal = document.getElementById('self-manage-modal');
+      modal?.classList.add('hidden'); modal?.classList.remove('flex');
+    }
+    async function confirmSelfMove(recordId, selfToken) {
+      const sel = document.getElementById(`move-target-${recordId}`);
+      const targetShiftId = sel ? sel.value : '';
+      if (!targetShiftId) return;
+      if (!gasWebhookUrl) { showToast('尚未設定雲端網址，無法自助改期', 'error'); return; }
+      const resp = await postGasAction('self_move', { recordId, targetShiftId, selfToken });
+      if (resp && resp.ok) {
+        closeSelfManageModal();
+        await syncFromCloudNow(false);
+        showToast('已完成改期', 'success');
+      } else {
+        showToast(`改期失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
+      }
+    }
+    async function confirmSelfCancel(recordId, selfToken) {
+      openModal('取消登記', '確定要取消此筆護持時段登記嗎？', async () => {
+        if (!gasWebhookUrl) { showToast('尚未設定雲端網址，無法自助取消', 'error'); return; }
+        const resp = await postGasAction('self_cancel', { recordId, selfToken });
+        if (resp && resp.ok) {
+          closeSelfManageModal();
+          await syncFromCloudNow(false);
+          showToast('已取消登記', 'success');
+        } else {
+          showToast(`取消失敗（${(resp && resp.error) || '請稍後再試'}）`, 'error');
+        }
+      });
     }
 
     function renderAttendanceView() {
@@ -1312,6 +1400,7 @@
     }
 
     function updateShiftNeededQuota(id, val) {
+      if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData(), s = md.shifts.find(x => x.id === id);
       if (!s) return;
       s.needed = Math.max(getShiftBookedCount(md, id), Math.round(Number(val) || s.needed));
@@ -1322,6 +1411,7 @@
     function switchTab(tab) {
       activeTab = (tab === 'admin' && !isAdminAuthenticated) ? 'register' : tab;
       ['register','overview','attendance','admin'].forEach(k => document.getElementById(`view-${k}`)?.classList.toggle('hidden', k !== activeTab));
+      document.getElementById('floating-action-bar')?.classList.toggle('hidden', activeTab !== 'register');
       updateFloatingBar();
       if (activeTab === 'overview') renderOverviewView();
       if (activeTab === 'attendance') renderAttendanceView();
@@ -1383,7 +1473,7 @@
       showToast('已更新簽到碼', 'success');
     }
     function copyStationModeLink() {
-      const url = `${location.href.split('?')[0]}?station=1${gasWebhookUrl ? `&gas=${encodeURIComponent(gasWebhookUrl)}` : ''}`;
+      const url = `${location.href.split('?')[0]}?station=1`;
       navigator.clipboard?.writeText(url).catch(() => {});
       showToast('已複製報到台連結', 'success');
     }
@@ -1396,9 +1486,21 @@
     }
     async function pushStateToCloud(showFeedback = false, forceOverwrite = false) {
       if (!gasWebhookUrl || isApplyingRemoteState) return;
-      const body = new URLSearchParams({ payload: JSON.stringify({ action: 'sync_state', token: adminSessionToken || '', updatedAt: appState.lastUpdatedAt, forceOverwrite, state: appState }) });
-      await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: body.toString() });
-      if (showFeedback) showToast('已送出至雲端', 'success');
+      if (!isAdminAuthenticated || !adminSessionToken) {
+        if (showFeedback) showToast('需登入管理員才能同步至雲端', 'error');
+        return;
+      }
+      const resp = await postGasAction('sync_state', {
+        updatedAt: appState.lastUpdatedAt,
+        forceOverwrite: Boolean(forceOverwrite),
+        state: appState
+      }, adminSessionToken);
+      if (!resp || !resp.ok) {
+        enqueueSyncSnapshot(forceOverwrite);
+        if (showFeedback) showToast(`雲端同步失敗（${(resp && resp.error) || '未知錯誤'}），已加入重試佇列`, 'error');
+        return;
+      }
+      if (showFeedback) showToast('已同步至雲端', 'success');
     }
     async function testAndPushCloud() { saveCloudConfig(); await pushStateToCloud(true, true); }
     async function syncFromCloudNow(showFeedback = false) {
@@ -1421,7 +1523,7 @@
       try { const r = await fetch(`${gasWebhookUrl}?action=public_state&t=${Date.now()}`); const j = await r.json(); box.textContent = `連線正常，角色：${j.role}`; }
       catch (e) { box.textContent = `連線失敗：${e.message}`; }
     }
-    function saveResidentNotice() { appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim() || DEFAULT_RESIDENT_NOTICE; appState.residentNoticeUpdatedAt = formatNowTimestamp(); appState.residentNoticeUpdatedTs = Date.now(); saveState(true); renderAll(); showToast('已發布公告', 'success'); }
+    function saveResidentNotice() { if (!isAdminAuthenticated) return; appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim() || DEFAULT_RESIDENT_NOTICE; appState.residentNoticeUpdatedAt = formatNowTimestamp(); appState.residentNoticeUpdatedTs = Date.now(); saveState(true); renderAll(); showToast('已發布公告', 'success'); }
     function updateCloudStatusUI() {
       const pill = document.getElementById('cloud-sync-pill'), dot = document.getElementById('cloud-sync-dot'), lbl = document.getElementById('cloud-sync-label'), badge = document.getElementById('admin-cloud-status');
       pill?.classList.remove('hidden'); pill?.classList.add('inline-flex');
@@ -1441,9 +1543,11 @@
     function closeModal() { const m = document.getElementById('confirm-modal'); m.classList.add('hidden'); m.classList.remove('flex'); }
     function renderAll() {
       document.getElementById('resident-notice-content').textContent = appState.residentNotice;
+      document.getElementById('floating-action-bar')?.classList.toggle('hidden', activeTab !== 'register');
       document.getElementById('admin-tab-label').textContent = isAdminAuthenticated ? '管理員後台' : '後台管理登入';
       updateCloudStatusUI(); renderRegisterView(); renderAttendanceView(); renderOverviewView(); renderAdminView(); updateFloatingBar();
     }
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeModal(); closeAuthModal(); closeSelfVerifyModal(); closeSelfManageModal(); } });
     window.addEventListener('DOMContentLoaded', () => {
       stationDeviceId = getOrCreateStationDeviceId();
       loadSessionTokens();
