@@ -1567,7 +1567,11 @@
     function saveResidentNotice() { if (!isAdminAuthenticated) return; appState.residentNotice = document.getElementById('resident-notice-textarea').value.trim() || DEFAULT_RESIDENT_NOTICE; appState.residentNoticeUpdatedAt = formatNowTimestamp(); appState.residentNoticeUpdatedTs = Date.now(); saveState(true); renderAll(); showToast('已發布公告', 'success'); }
     function updateCloudStatusUI() {
       const pill = document.getElementById('cloud-sync-pill'), dot = document.getElementById('cloud-sync-dot'), lbl = document.getElementById('cloud-sync-label'), badge = document.getElementById('admin-cloud-status');
-      pill?.classList.remove('hidden'); pill?.classList.add('inline-flex');
+      const isGuestView = !isAdminAuthenticated; // 若還有報到台角色，可改成 !isAdminAuthenticated && !isStationAuthenticated
+      if (pill) {
+        pill.classList.toggle('hidden', isGuestView);
+        pill.classList.toggle('inline-flex', !isGuestView);
+      }
       const ok = Boolean(gasWebhookUrl);
       if (dot) dot.className = 'w-2 h-2 rounded-full ' + (ok ? 'bg-emerald-500' : 'bg-slate-400');
       if (lbl) lbl.textContent = ok ? '雲端已連結' : '本機模式';
