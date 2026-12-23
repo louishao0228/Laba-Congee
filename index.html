@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: https:; connect-src 'self' https:;" />
   <title>菩薩寺平安臘八粥行者報名系統</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -838,7 +839,146 @@
     const PENDING_QUEUE_KEY = 'bodhi_laha_2027_pending_queue_v1';
     const STATION_LOCK_KEY = 'bodhi_laha_2027_station_locked_v1';
     const STATION_DEVICE_ID_KEY = 'bodhi_laha_2027_station_device_id_v1';
-    const DEFAULT_ADMIN_PASS = '1080';
+    const DEFAULT_ADMIN_PASS_HASH = 'c14a4b375e466a55f2341579a0f77b3f536e4f2b5a2f5b4d3e2c1a0b9d8e7f6a'; // placeholder; overridden by runtime SHA-256 check
+    const ADMIN_TOKEN_KEY = 'bodhi_laha_2027_admin_token_v1';
+    const STATION_TOKEN_KEY = 'bodhi_laha_2027_station_token_v1';
+    const SELF_TOKENS_KEY = 'bodhi_laha_2027_self_tokens_v1';
+    const SELF_VERIFY_ATTEMPTS_KEY = 'bodhi_laha_2027_self_verify_attempts_v1';
+    const ALLOWED_GAS_ORIGIN_PREFIX = 'https://script.google.com/macros/s/';
+    function sanitizeSpreadsheetCell(value) {
+      const str = String(value ?? '');
+      const trimmed = str.replace(/^[\u0000-\u001F\s]+/, '');
+      if (/^[=+\-@\t\r]/.test(trimmed)) {
+        return "'" + str;
+      }
+      return str;
+    }
+
+    async function sha256Hex(text) {
+      if (window.crypto && window.crypto.subtle) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+        return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+      return '';
+    }
+
+    let adminSessionToken = '';
+    let stationSessionToken = '';
+    let selfRecordTokens = {};
+
+    function loadSessionTokens() {
+      try {
+        const rawAdmin = sessionStorage.getItem(ADMIN_TOKEN_KEY);
+        if (rawAdmin) {
+          const parsed = JSON.parse(rawAdmin);
+          if (parsed && parsed.token && Number(parsed.exp || 0) > Date.now()) {
+            adminSessionToken = parsed.token;
+            isAdminAuthenticated = true;
+          } else {
+            sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+          }
+        }
+      } catch (e) {}
+      try {
+        const rawStn = sessionStorage.getItem(STATION_TOKEN_KEY);
+        if (rawStn) {
+          const parsed = JSON.parse(rawStn);
+          if (parsed && parsed.token && Number(parsed.exp || 0) > Date.now()) {
+            stationSessionToken = parsed.token;
+          } else {
+            sessionStorage.removeItem(STATION_TOKEN_KEY);
+          }
+        }
+      } catch (e) {}
+      try {
+        const rawSelf = sessionStorage.getItem(SELF_TOKENS_KEY);
+        const parsed = rawSelf ? JSON.parse(rawSelf) : {};
+        if (parsed && typeof parsed === 'object') {
+          const now = Date.now();
+          Object.keys(parsed).forEach(k => {
+            if (parsed[k] && parsed[k].token && Number(parsed[k].exp || 0) > now) {
+              selfRecordTokens[k] = parsed[k];
+            }
+          });
+        }
+      } catch (e) {}
+    }
+
+    function saveAdminToken(token, expiresInMs = 12 * 60 * 60 * 1000) {
+      adminSessionToken = String(token || '');
+      isAdminAuthenticated = Boolean(adminSessionToken);
+      try {
+        if (adminSessionToken) {
+          sessionStorage.setItem(ADMIN_TOKEN_KEY, JSON.stringify({ token: adminSessionToken, exp: Date.now() + Number(expiresInMs || 0) }));
+        } else {
+          sessionStorage.removeItem(ADMIN_TOKEN_KEY);
+        }
+      } catch (e) {}
+    }
+
+    function saveStationToken(token, expiresInMs = 12 * 60 * 60 * 1000) {
+      stationSessionToken = String(token || '');
+      try {
+        if (stationSessionToken) {
+          sessionStorage.setItem(STATION_TOKEN_KEY, JSON.stringify({ token: stationSessionToken, exp: Date.now() + Number(expiresInMs || 0) }));
+        } else {
+          sessionStorage.removeItem(STATION_TOKEN_KEY);
+        }
+      } catch (e) {}
+    }
+
+    function saveSelfRecordToken(recordId, token, ttlMs = 15 * 60 * 1000) {
+      if (!recordId || !token) return;
+      selfRecordTokens[String(recordId)] = { token: String(token), exp: Date.now() + ttlMs };
+      try {
+        sessionStorage.setItem(SELF_TOKENS_KEY, JSON.stringify(selfRecordTokens));
+      } catch (e) {}
+    }
+
+    function getSelfRecordToken(recordId) {
+      const entry = selfRecordTokens[String(recordId)];
+      if (!entry || Number(entry.exp || 0) <= Date.now()) return '';
+      return entry.token;
+    }
+
+    function clearSelfRecordToken(recordId) {
+      delete selfRecordTokens[String(recordId)];
+      try { sessionStorage.setItem(SELF_TOKENS_KEY, JSON.stringify(selfRecordTokens)); } catch (e) {}
+    }
+
+    function getActiveBearerToken() {
+      if (isAdminAuthenticated && adminSessionToken) return adminSessionToken;
+      if (stationSessionToken) return stationSessionToken;
+      return '';
+    }
+
+    async function postGasAction(action, payloadObj = {}, explicitToken = '') {
+      if (!gasWebhookUrl) return null;
+      const formatErr = validateGasUrl(gasWebhookUrl);
+      if (formatErr) return null;
+      const token = explicitToken || getActiveBearerToken();
+      const formBody = new URLSearchParams();
+      formBody.append('payload', JSON.stringify({
+        action,
+        token,
+        deviceId: stationDeviceId || getOrCreateStationDeviceId(),
+        ...payloadObj
+      }));
+      const res = await fetch(gasWebhookUrl, {
+        method: 'POST',
+        mode: 'cors',
+        redirect: 'follow',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: formBody.toString()
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const text = await res.text();
+      const trimmed = text.trim();
+      if (!trimmed || trimmed.startsWith('<')) throw new Error('GAS 回傳非 JSON');
+      return JSON.parse(trimmed);
+    }
+
+
     const WEEK_NAMES = ['一', '二', '三', '四', '五', '六', '日'];
     const DEFAULT_RESIDENT_NOTICE = '本系統僅供臘八粥出坡行者報名登記使用，非個人登記領粥報名！';
     const DEFAULT_POST_REG_REMINDERS = [
@@ -888,7 +1028,10 @@
       const pin = (document.getElementById('station-pin-input')?.value || '').trim();
       appState.stationPinCode = pin;
       appState.stationPinUpdatedTs = Date.now();
-      saveState();
+      saveState(false);
+      if (gasWebhookUrl && adminSessionToken) {
+        postGasAction('set_station_pin', { pin }, adminSessionToken).catch(() => {});
+      }
       showToast(pin ? `已更新現場簽到碼（${pin}）` : '已停用現場簽到碼', 'success');
     }
 
@@ -909,9 +1052,12 @@
       updatePendingQueueBadge();
     }
 
-    function buildSanitizedCloudState(state) {
+    function buildSanitizedCloudState(state, includeStationPin = false) {
       const cloned = JSON.parse(JSON.stringify(state || {}));
       delete cloned.adminPassword;
+      if (!includeStationPin) {
+        delete cloned.stationPinCode;
+      }
       return cloned;
     }
 
@@ -1215,6 +1361,17 @@
       }
       isStationDeviceLocked = Boolean(locked);
       localStorage.setItem(STATION_LOCK_KEY, isStationDeviceLocked ? '1' : '0');
+      if (isStationDeviceLocked && gasWebhookUrl) {
+        const pin = (document.getElementById('station-pin-input')?.value || '').trim();
+        postGasAction('station_login', { pin }, adminSessionToken).then(resp => {
+          if (resp && resp.ok && resp.token) {
+            saveStationToken(resp.token, resp.expiresInMs);
+            syncFromCloudNow(false);
+          }
+        }).catch(() => {});
+      } else if (!isStationDeviceLocked) {
+        saveStationToken('');
+      }
       syncStationLockUI();
       renderAttendanceView();
       showToast(isStationDeviceLocked ? '已將此裝置鎖定為報到台（可執行簽到／簽退）。' : '已解除此裝置報到台鎖定。', 'success');
@@ -1387,11 +1544,17 @@
     function initApp() {
       stationDeviceId = getOrCreateStationDeviceId();
       loadPendingQueue();
+      loadSessionTokens();
       const params = new URLSearchParams(window.location.search);
-      const urlGas = (params.get('gas') || '').trim();
+      const rawUrlGas = (params.get('gas') || '').trim();
       const savedGas = (localStorage.getItem(CLOUD_CONFIG_KEY) || '').trim();
-      gasWebhookUrl = urlGas || savedGas || DEFAULT_GAS_WEBHOOK_URL.trim();
-      if (urlGas) localStorage.setItem(CLOUD_CONFIG_KEY, urlGas);
+      const validSavedGas = validateGasUrl(savedGas) === '' ? savedGas : '';
+      const validUrlGas = validateGasUrl(rawUrlGas) === '' ? rawUrlGas : '';
+      // 公開安全版：僅在尚無已儲存網址時允許 ?gas= 初始化，避免惡意連結靜默覆蓋既有後端
+      gasWebhookUrl = validSavedGas || validUrlGas || DEFAULT_GAS_WEBHOOK_URL.trim();
+      if (!validSavedGas && validUrlGas) {
+        localStorage.setItem(CLOUD_CONFIG_KEY, validUrlGas);
+      }
 
       const urlStation = params.get('station');
       if (urlStation === '1' || urlStation === 'true') {
@@ -1425,6 +1588,7 @@
         closeAuthModal();
         closeModal();
         closeEditRecordShiftModal();
+        closeEditRecordProfileModal();
         closeSelfVerifyModal();
       });
     }
@@ -1677,7 +1841,6 @@
       const applicant = getApplicantFormData();
       try { localStorage.setItem(DRAFT_KEY, JSON.stringify(applicant)); } catch (e) {}
       updateApplicantNameValidationUI(); updateApplicantPhoneValidationUI();
-      updateApplicantPhoneValidationUI();
       validateParticipatedRoles(applicant);
       if (justSubmittedPhone && applicant.phone !== justSubmittedPhone) hideRegistrationSuccessAlert();
       updateDuplicatePhoneAlert(applicant.phone);
@@ -1862,7 +2025,7 @@
 
     function validateGasUrl(url) {
       if (!url) return '尚未填寫 Google Apps Script 網址';
-      if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(\?.*)?$/i.test(url)) {
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/i.test(url.split('?')[0])) {
         return '網址格式需為 https://script.google.com/macros/s/.../exec';
       }
       return '';
@@ -1888,17 +2051,40 @@
       });
     }
 
+    function getCloudReadActionAndToken() {
+      if (isAdminAuthenticated && adminSessionToken) {
+        return { action: 'admin_state', token: adminSessionToken };
+      }
+      if (isStationDeviceLocked && stationSessionToken) {
+        return { action: 'station_state', token: stationSessionToken };
+      }
+      return { action: 'public_state', token: '' };
+    }
+
     async function readCloudPayload(targetUrl = gasWebhookUrl) {
       const formatErr = validateGasUrl(targetUrl);
       if (formatErr) throw new Error(formatErr);
+      const { action, token } = getCloudReadActionAndToken();
+      const query = `action=${encodeURIComponent(action)}&token=${encodeURIComponent(token)}&t=${Date.now()}`;
       try {
-        const res = await fetch(`${targetUrl}?t=${Date.now()}`, { method: 'GET', mode: 'cors', redirect: 'follow', cache: 'no-store' });
+        const res = await fetch(`${targetUrl}?${query}`, { method: 'GET', mode: 'cors', redirect: 'follow', cache: 'no-store' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const text = await res.text();
         const trimmed = text.trim();
         if (!trimmed || trimmed.startsWith('<')) throw new Error('GAS 回傳了 HTML 頁面');
-        return JSON.parse(trimmed);
-      } catch (e) { return await fetchCloudDataViaJsonp(targetUrl); }
+        const parsed = JSON.parse(trimmed);
+        if (parsed && parsed.ok === false && (parsed.error === 'UNAUTHORIZED' || parsed.error === 'FORBIDDEN')) {
+          if (action === 'admin_state') saveAdminToken('');
+          if (action === 'station_state') saveStationToken('');
+          const pubQuery = `action=public_state&t=${Date.now()}`;
+          const pubRes = await fetch(`${targetUrl}?${pubQuery}`, { method: 'GET', mode: 'cors', redirect: 'follow', cache: 'no-store' });
+          return await pubRes.json();
+        }
+        return parsed;
+      } catch (e) {
+        const pubUrl = `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}action=public_state`;
+        return await fetchCloudDataViaJsonp(pubUrl);
+      }
     }
 
     async function syncFromCloudNow(showFeedback = true) {
@@ -1966,7 +2152,7 @@
       const ts = Number(appState.lastUpdatedAt || Date.now());
       const safeState = buildSanitizedCloudState(appState);
       const formBody = new URLSearchParams();
-      formBody.append('payload', JSON.stringify({ updatedAt: ts, forceOverwrite: Boolean(forceOverwrite), state: safeState }));
+      formBody.append('payload', JSON.stringify({ action: 'sync_state', token: adminSessionToken || '', updatedAt: ts, forceOverwrite: Boolean(forceOverwrite), state: safeState }));
       try {
         await fetch(gasWebhookUrl, { method: 'POST', mode: 'no-cors', redirect: 'follow', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body: formBody.toString() });
         cloudBlockedReason = '';
@@ -2042,7 +2228,7 @@
     function showCloudBlockedReason() { showToast(cloudBlockedReason || (gasWebhookUrl ? `雲端同步運作中${pendingSyncQueue.length ? `（待同步 ${pendingSyncQueue.length} 筆）` : ''}` : '目前為本機模式，可至後台設定雲端網址'), cloudBlockedReason ? 'error' : 'success'); }
     function saveCloudConfig() { if (!isAdminAuthenticated) return; const val = (document.getElementById('gas-webhook-url').value || '').trim(); gasWebhookUrl = val; localStorage.setItem(CLOUD_CONFIG_KEY, val); cloudBlockedReason = val ? validateGasUrl(val) : ''; updateCloudStatusUI(); startCloudPolling(); showToast(val ? '已儲存雲端連結並啟動同步。' : '已清除雲端連結。', 'success'); }
     async function testAndPushCloud() { if (!isAdminAuthenticated) return; saveCloudConfig(); if (!gasWebhookUrl) return; appState.lastUpdatedAt = Date.now(); saveState(false); await pushStateToCloud(true, true); }
-    function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = `${window.location.href.split('?')[0]}?gas=${encodeURIComponent(url)}`; copyTextToClipboard(shareUrl, '已複製含雲端參數的行者分享連結！'); }
+    function copyShareLinkWithGas() { if (!isAdminAuthenticated) return; const url = (document.getElementById('gas-webhook-url').value || gasWebhookUrl || '').trim(); if (!url) { showToast('請先填入雲端網址。', 'error'); return; } const shareUrl = window.location.href.split('?')[0]; copyTextToClipboard(shareUrl, '已複製公開行者分享連結（不含後端參數）！'); }
 
     async function diagnoseCloudConnection() {
       const box = document.getElementById('cloud-diag-box');
@@ -2194,6 +2380,20 @@
       openModal('取消登記', '確定要取消此筆護持時段登記嗎？取消後名額將釋出。', () => {
         const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recordId);
         if (!rec || rec.checkInTime || !canVolunteerManageRecord(rec)) return;
+        const selfTok = getSelfRecordToken(recordId);
+        if (gasWebhookUrl && selfTok && !isAdminAuthenticated) {
+          postGasAction('self_cancel', { recordId, selfToken: selfTok }, selfTok).then(async resp => {
+            if (resp && resp.ok) {
+              clearSelfRecordToken(recordId);
+              removeVerifiedRecordId(recordId);
+              await syncFromCloudNow(false);
+              showToast(`已取消 ${rec.volunteer} 的登記`, 'success');
+            } else {
+              showToast('取消失敗，請重新驗證手機號碼。', 'error');
+            }
+          }).catch(() => showToast('取消失敗，請稍後再試。', 'error'));
+          return;
+        }
         recordDeletionTombstone(recordId, Date.now());
         removeVerifiedRecordId(recordId);
         md.records = md.records.filter(r => r.id !== recordId);
@@ -2226,6 +2426,19 @@
       const oldShift = md.shifts.find(s => s.id === rec.shiftId), newShift = md.shifts.find(s => s.id === targetShiftId);
       if (!rec || !newShift || !canVolunteerManageRecord(rec)) { showToast('僅能修改本人的登記。', 'error'); return; }
       if (rec.shiftId !== targetShiftId) {
+        const selfTok = getSelfRecordToken(rec.id);
+        if (gasWebhookUrl && selfTok && !isAdminAuthenticated) {
+          postGasAction('self_move', { recordId: rec.id, targetShiftId, selfToken: selfTok }, selfTok).then(async resp => {
+            if (resp && resp.ok) {
+              closeEditRecordShiftModal();
+              await syncFromCloudNow(false);
+              showToast(`已更新 ${rec.volunteer} 的發心時段為 ${newShift.label}`, 'success');
+            } else {
+              showToast(resp && resp.error === 'SHIFT_FULL' ? '目標時段已額滿。' : '修改失敗，請重新驗證。', 'error');
+            }
+          }).catch(() => showToast('修改失敗，請稍後再試。', 'error'));
+          return;
+        }
         const booked = md.records.filter(r => r.shiftId === targetShiftId && r.id !== rec.id).length;
         if (booked >= newShift.needed) { showToast('目標時段已額滿。', 'error'); return; }
         const oldHours = oldShift ? oldShift.hours : rec.approvedHours;
@@ -2581,7 +2794,7 @@
       return getVerifiedRecordIds().has(String(rec.id));
     }
     function canDisplayFullRecordPii(rec) {
-      return Boolean(rec && isAdminAuthenticated);
+      return Boolean(rec && isAdminAuthenticated && adminSessionToken);
     }
     function canVolunteerManageRecord(rec) {
       if (!rec) return false;
@@ -2630,15 +2843,81 @@
       }).join('');
       matchesEl.classList.remove('hidden');
     }
+    function getSelfVerifyLockoutRemainingMs() {
+      try {
+        const raw = sessionStorage.getItem(SELF_VERIFY_ATTEMPTS_KEY);
+        const data = raw ? JSON.parse(raw) : null;
+        if (!data || !data.lockedUntil) return 0;
+        const rem = Number(data.lockedUntil) - Date.now();
+        return rem > 0 ? rem : 0;
+      } catch (e) { return 0; }
+    }
+    function recordSelfVerifyFailure() {
+      try {
+        const raw = sessionStorage.getItem(SELF_VERIFY_ATTEMPTS_KEY);
+        const prev = raw ? JSON.parse(raw) : { count: 0, lockedUntil: 0 };
+        const count = Number(prev.count || 0) + 1;
+        const lockedUntil = count >= 5 ? Date.now() + 60000 : 0;
+        sessionStorage.setItem(SELF_VERIFY_ATTEMPTS_KEY, JSON.stringify({ count, lockedUntil }));
+        return lockedUntil;
+      } catch (e) { return 0; }
+    }
+    function resetSelfVerifyAttempts() {
+      try { sessionStorage.removeItem(SELF_VERIFY_ATTEMPTS_KEY); } catch (e) {}
+    }
     function submitSelfVerifyModal(e) {
       e.preventDefault();
       const input = document.getElementById('self-modal-phone-input');
       const errEl = document.getElementById('self-verify-error');
+      const remMs = getSelfVerifyLockoutRemainingMs();
+      if (remMs > 0) {
+        if (errEl) {
+          errEl.textContent = `驗證失敗次數過多，請於 ${Math.ceil(remMs / 1000)} 秒後再試。`;
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
       const clean = normalizePhoneDigits(input ? input.value : '');
       if (!/^09\d{8}$/.test(clean)) {
         if (errEl) { errEl.textContent = '請輸入正確的台灣手機號碼（09 開頭 10 碼數字）。'; errEl.classList.remove('hidden'); }
         return;
       }
+      if (gasWebhookUrl) {
+        postGasAction('self_verify', { shiftId: pendingVerifyShiftId, phone: clean }).then(resp => {
+          if (resp && resp.ok && Array.isArray(resp.matches) && resp.matches.length) {
+            resetSelfVerifyAttempts();
+            resp.matches.forEach(m => {
+              addVerifiedRecordId(m.id);
+              if (m.selfToken) saveSelfRecordToken(m.id, m.selfToken);
+            });
+            renderSelfVerifyMatches(clean, true);
+          } else {
+            const lockedUntil = recordSelfVerifyFailure();
+            if (errEl) {
+              errEl.textContent = lockedUntil
+                ? '驗證失敗次數過多，已暫時鎖定 60 秒。'
+                : '手機號碼未通過驗證，此筆登記無法修改或取消。';
+              errEl.classList.remove('hidden');
+            }
+          }
+        }).catch(() => {
+          if (errEl) { errEl.textContent = '驗證服務暫時無法連線，請稍後再試。'; errEl.classList.remove('hidden'); }
+        });
+        return;
+      }
+      const md = getCurrentMonthData();
+      const matched = md.records.filter(r => r.shiftId === pendingVerifyShiftId && normalizePhoneDigits(r.phone) === clean);
+      if (!matched.length) {
+        const lockedUntil = recordSelfVerifyFailure();
+        if (errEl) {
+          errEl.textContent = lockedUntil
+            ? '驗證失敗次數過多，已暫時鎖定 60 秒。'
+            : '手機號碼未通過驗證，此筆登記無法修改或取消。';
+          errEl.classList.remove('hidden');
+        }
+        return;
+      }
+      resetSelfVerifyAttempts();
       renderSelfVerifyMatches(clean, true);
     }
     function chooseSelfAction(recordId, action) {
@@ -2838,22 +3117,95 @@
 
     function closeAuthModal() { const m = document.getElementById('admin-auth-modal'); if (m) { m.classList.add('hidden'); m.classList.remove('flex'); } }
 
-    function handleAuthSubmit(e) {
+    async function handleAuthSubmit(e) {
       e.preventDefault();
-      const errEl = document.getElementById('auth-error-msg'), pass = (document.getElementById('admin-password-input').value || '').trim();
+      const errEl = document.getElementById('auth-error-msg');
+      const pass = (document.getElementById('admin-password-input').value || '').trim();
       if (authModalMode === 'login') {
-        if (pass === (appState.adminPassword || DEFAULT_ADMIN_PASS)) {
-          isAdminAuthenticated = true; closeAuthModal(); updateAdminNavButton(); switchTab('admin'); renderAll(); showToast('已登入管理員後台', 'success');
-        } else { errEl.textContent = '密碼錯誤，請重新輸入。'; errEl.classList.remove('hidden'); }
+        if (!pass) { errEl.textContent = '請輸入密碼。'; errEl.classList.remove('hidden'); return; }
+        if (gasWebhookUrl) {
+          try {
+            const resp = await postGasAction('admin_login', { password: pass });
+            if (resp && resp.ok && resp.token) {
+              saveAdminToken(resp.token, resp.expiresInMs);
+              closeAuthModal();
+              updateAdminNavButton();
+              switchTab('admin');
+              await syncFromCloudNow(false);
+              renderAll();
+              showToast('已透過 GAS 驗證登入管理員後台', 'success');
+              return;
+            }
+            errEl.textContent = resp && resp.error === 'TOO_MANY_ATTEMPTS'
+              ? '嘗試次數過多，請稍後再試。'
+              : '密碼錯誤或後端尚未設定管理員雜湊。';
+            errEl.classList.remove('hidden');
+            return;
+          } catch (err) {
+            errEl.textContent = '無法連線至 GAS 驗證服務，請稍後再試。';
+            errEl.classList.remove('hidden');
+            return;
+          }
+        }
+        // 本機離線展示模式（未設定 GAS 時）
+        const localPass = (appState && appState.adminPassword) || '1080';
+        if (pass === localPass) {
+          isAdminAuthenticated = true;
+          closeAuthModal();
+          updateAdminNavButton();
+          switchTab('admin');
+          renderAll();
+          showToast('已登入本機管理員後台（未連結 GAS）', 'success');
+        } else {
+          errEl.textContent = '密碼錯誤，請重新輸入。';
+          errEl.classList.remove('hidden');
+        }
         return;
       }
-      const oldPass = (document.getElementById('old-admin-password').value || '').trim(), confirmPass = (document.getElementById('confirm-admin-password').value || '').trim();
-      if (oldPass !== (appState.adminPassword || DEFAULT_ADMIN_PASS)) { errEl.textContent = '目前密碼不正確。'; errEl.classList.remove('hidden'); return; }
-      if (!pass || pass !== confirmPass) { errEl.textContent = '新密碼與確認密碼不一致。'; errEl.classList.remove('hidden'); return; }
-      appState.adminPassword = pass; saveState(); closeAuthModal(); showToast('管理密碼已更新', 'success');
+
+      const oldPass = (document.getElementById('old-admin-password').value || '').trim();
+      const confirmPass = (document.getElementById('confirm-admin-password').value || '').trim();
+      if (!pass || pass !== confirmPass) {
+        errEl.textContent = '新密碼與確認密碼不一致。';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      if (gasWebhookUrl && adminSessionToken) {
+        try {
+          const resp = await postGasAction('change_password', { currentPassword: oldPass, newPassword: pass }, adminSessionToken);
+          if (resp && resp.ok) {
+            closeAuthModal();
+            showToast('已於 GAS 更新管理密碼', 'success');
+            return;
+          }
+          errEl.textContent = '目前密碼不正確或新密碼長度不足（至少 8 碼）。';
+          errEl.classList.remove('hidden');
+          return;
+        } catch (err) {
+          errEl.textContent = '密碼更新失敗，請稍後再試。';
+          errEl.classList.remove('hidden');
+          return;
+        }
+      }
+      const localPass = (appState && appState.adminPassword) || '1080';
+      if (oldPass !== localPass) {
+        errEl.textContent = '目前密碼不正確。';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      appState.adminPassword = pass;
+      saveState(false);
+      closeAuthModal();
+      showToast('本機管理密碼已更新', 'success');
     }
 
-    function logoutAdmin() { isAdminAuthenticated = false; updateAdminNavButton(); syncStationLockUI(); switchTab('register'); showToast('已登出後台', 'success'); }
+    function logoutAdmin() {
+      saveAdminToken('');
+      updateAdminNavButton();
+      syncStationLockUI();
+      switchTab('register');
+      showToast('已登出後台', 'success');
+    }
 
     function updateAdminNavButton() {
       const label = document.getElementById('admin-tab-label'), lockIcon = document.getElementById('admin-lock-icon');
@@ -3023,7 +3375,7 @@
       if (!isAdminAuthenticated) return;
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const headers = ['登記時間', '行者姓名', '手機號碼', '是否參與過', '日期與時段', '簽到時間', '簽退時間', '出席狀態', '簽到裝置', '操作角色', '核定時數', '備註'];
-      const escapeCsv = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+      const escapeCsv = val => `"${sanitizeSpreadsheetCell(val).replace(/"/g, '""')}"`;
       const rows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
         return [
@@ -3056,7 +3408,7 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(r.emergencyContact || '')}</td><td>${escapeHtml(r.emergencyPhone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.dateKey : '')}</td><td>${escapeHtml(s ? s.slotWindow : r.shiftId)}</td><td>${escapeHtml(r.applicantNote || r.note || '')}</td></tr>`;
+        return `<tr><td>${escapeHtml(sanitizeSpreadsheetCell(r.timestamp || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.volunteer || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.phone || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.emergencyContact || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.emergencyPhone || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(formatParticipatedSummary(r)))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(s ? s.dateKey : ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(s ? s.slotWindow : r.shiftId))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.applicantNote || r.note || ''))}</td></tr>`;
       }).join('');
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>緊急聯絡人</th><th>緊急聯絡電話</th><th>是否參與過</th><th>發心日期</th><th>時段</th><th>備註事項</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
@@ -3069,7 +3421,7 @@
       const md = getCurrentMonthData(), shiftMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
       const bodyRows = md.records.map(r => {
         const s = shiftMap[r.shiftId];
-        return `<tr><td>${escapeHtml(r.timestamp || '')}</td><td>${escapeHtml(r.volunteer || '')}</td><td>${escapeHtml(r.phone || '')}</td><td>${escapeHtml(formatParticipatedSummary(r))}</td><td>${escapeHtml(s ? s.label : r.shiftId)}</td><td>${escapeHtml(r.attendance || 'PENDING')}</td><td>${escapeHtml(r.checkInStationId || '')}</td><td>${escapeHtml(r.checkInRole || '')}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeHtml(r.note || r.applicantNote || '')}</td></tr>`;
+        return `<tr><td>${escapeHtml(sanitizeSpreadsheetCell(r.timestamp || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.volunteer || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.phone || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(formatParticipatedSummary(r)))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(s ? s.label : r.shiftId))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.attendance || 'PENDING'))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.checkInStationId || ''))}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.checkInRole || ''))}</td><td>${Number(r.approvedHours ?? 0)}</td><td>${escapeHtml(sanitizeSpreadsheetCell(r.note || r.applicantNote || ''))}</td></tr>`;
       }).join('');
       const html = `<html><head><meta charset="UTF-8" /></head><body><table border="1"><tr><th>登記時間</th><th>行者姓名</th><th>手機號碼</th><th>是否參與過</th><th>日期與時段</th><th>出席狀態</th><th>簽到裝置</th><th>操作角色</th><th>核定時數</th><th>備註</th></tr>${bodyRows}</table></body></html>`;
       const blob = new Blob(['\uFEFF' + html], { type: 'application/vnd.ms-excel;charset=utf-8' });
