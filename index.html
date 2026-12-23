@@ -300,6 +300,137 @@
         <div class="flex justify-end"><button type="button" onclick="saveResidentNotice()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-sm">儲存並發布公告</button></div>
       </div>
 
+      <div class="bg-white rounded-2xl p-5 shadow-2xs border border-amber-200/90 space-y-3.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">報名送出後提醒文字管理</h2>
+            <p class="text-xs text-slate-500 mt-0.5">行者完成報名送出後會顯示以下提醒清單，可在此統一新增、修改、排序或刪除。</p>
+          </div>
+          <span id="admin-post-reg-count" class="text-xs font-bold px-3 py-1 rounded-full bg-amber-100 text-amber-900 self-start sm:self-auto">共 0 則</span>
+        </div>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="new-post-reg-reminder-input" type="text" placeholder="輸入新的報名完成提醒文字（例如：請自備環保杯與筷子）" class="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          <button type="button" onclick="addPostRegReminder()" class="px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white font-bold text-sm transition shrink-0">新增提醒</button>
+        </div>
+        <div id="admin-post-reg-reminders-list" class="space-y-2"></div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
+        <div class="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-800">出勤點名與時數核定</h2>
+            <p class="text-xs text-slate-500 mt-0.5">可直接切換出席狀態、核定時數，並匯出完整報名與出勤報表。</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="exportStatsExcel()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">下載完整 Excel（.xls）</button>
+            <button type="button" onclick="exportStatsCSV()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-semibold text-xs transition">匯出 CSV</button>
+          </div>
+        </div>
+        <div class="px-5 py-3 bg-amber-50/50 border-b border-slate-100 space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+            <select id="admin-att-date-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部發心日期</option>
+            </select>
+            <select id="admin-att-status-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部出席狀態</option>
+              <option value="PENDING">待出席</option>
+              <option value="PRESENT">已出席</option>
+              <option value="ABSENT">未出席</option>
+            </select>
+            <select id="admin-att-participated-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">是否參與過（全部）</option>
+              <option value="是">是</option>
+              <option value="否">否</option>
+            </select>
+            <select id="admin-att-slot-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部時段</option>
+              <option value="05:00-09:00">05:00-09:00</option>
+              <option value="09:00-12:00">09:00-12:00</option>
+              <option value="12:00-15:00">12:00-15:00</option>
+              <option value="12:00-16:00">12:00-16:00</option>
+              <option value="13:00-17:00">13:00-17:00</option>
+            </select>
+            <input id="admin-att-keyword" type="text" placeholder="搜尋姓名 / 手機 / 備註" oninput="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div class="flex items-center justify-between text-xs text-slate-500">
+            <span id="admin-att-filter-summary">顯示 0 / 0 筆</span>
+            <button type="button" onclick="resetAdminAttendanceFilters()" class="font-bold text-amber-800 hover:underline">清除篩選</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <tr>
+                <th class="py-3 px-4 font-bold">行者姓名</th>
+                <th class="py-3 px-4 font-bold">是否參與過</th>
+                <th class="py-3 px-4 font-bold">時段</th>
+                <th class="py-3 px-4 font-bold text-center">簽到/退</th>
+                <th class="py-3 px-4 font-bold text-center">狀態</th>
+                <th class="py-3 px-4 font-bold text-center">核定時數</th>
+                <th class="py-3 px-4 font-bold">備註</th>
+              </tr>
+            </thead>
+            <tbody id="admin-attendance-body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl shadow-2xs border border-slate-200/80 overflow-hidden">
+        <div class="p-5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2.5">
+            <h2 class="text-base font-bold text-slate-800">報名紀錄明細管理</h2>
+            <span id="record-count-badge" class="text-xs font-semibold bg-slate-100 text-slate-600 px-3 py-1 rounded-full">共 0 筆</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" id="admin-rec-batch-delete-btn" onclick="deleteSelectedRecords()" disabled class="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed text-white font-bold text-xs transition">批次刪除已選（0）</button>
+            <button type="button" onclick="exportRecordsExcel()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition">下載報名明細 Excel（.xls）</button>
+          </div>
+        </div>
+        <div class="px-5 py-3 bg-slate-50/80 border-b border-slate-100 space-y-2.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <select id="admin-rec-date-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部發心日期</option>
+            </select>
+            <select id="admin-rec-slot-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">全部時段</option>
+              <option value="05:00-09:00">05:00-09:00</option>
+              <option value="09:00-12:00">09:00-12:00</option>
+              <option value="12:00-15:00">12:00-15:00</option>
+              <option value="12:00-16:00">12:00-16:00</option>
+              <option value="13:00-17:00">13:00-17:00</option>
+            </select>
+            <select id="admin-rec-participated-filter" onchange="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-700">
+              <option value="ALL">是否參與過（全部）</option>
+              <option value="是">是</option>
+              <option value="否">否</option>
+            </select>
+            <input id="admin-rec-keyword" type="text" placeholder="搜尋姓名 / 手機 / 緊急聯絡人" oninput="renderAdminView()" class="px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+          <div class="flex items-center justify-between text-xs text-slate-500">
+            <span id="admin-rec-filter-summary">顯示 0 / 0 筆</span>
+            <button type="button" onclick="resetAdminRecordsFilters()" class="font-bold text-amber-800 hover:underline">清除篩選</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-80 overflow-y-auto">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+              <tr>
+                <th class="py-3 px-3 w-10 text-center">
+                  <input type="checkbox" id="admin-rec-select-all" onchange="toggleSelectAllAdminRecords(this.checked)" title="全選/取消全選目前篩選結果" class="w-4 h-4 accent-rose-600 rounded cursor-pointer" />
+                </th>
+                <th class="py-3 px-4 font-bold">時間</th>
+                <th class="py-3 px-4 font-bold">行者 / 手機</th>
+                <th class="py-3 px-4 font-bold">緊急聯絡</th>
+                <th class="py-3 px-4 font-bold text-center">參與過</th>
+                <th class="py-3 px-4 font-bold">時段</th>
+                <th class="py-3 px-4 font-bold text-center">操作</th>
+              </tr>
+            </thead>
+            <tbody id="admin-records-body" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="bg-white rounded-2xl shadow-2xs border border-amber-200/90 overflow-hidden">
         <div class="p-5 border-b border-slate-100 flex items-center justify-between gap-3">
           <h2 class="text-base font-bold text-slate-800">發心日期與時段所需人數設定</h2>
@@ -701,8 +832,23 @@
     function openSelfManageFromPhone() { switchTab('overview'); submittedOverviewQuery = (document.getElementById('applicant-phone')?.value || '').trim(); renderOverviewView(); }
 
     function renderOverviewView() {
-      const md = getCurrentMonthData(), q = submittedOverviewQuery.toLowerCase(), qDigits = normalizePhoneDigits(submittedOverviewQuery);
+      const md = getCurrentMonthData();
+      const dateSel = document.getElementById('overview-date-filter');
+      if (dateSel) {
+        const prevDate = dateSel.value || 'ALL';
+        const dOpts = Array.from(new Set(md.shifts.map(s => s.dateKey))).map(dk => {
+          const sh = md.shifts.find(x => x.dateKey === dk);
+          return `<option value="${dk}">${escapeHtml(sh ? sh.datePrefix : dk)}</option>`;
+        }).join('');
+        dateSel.innerHTML = '<option value="ALL">全部日期</option>' + dOpts;
+        dateSel.value = prevDate;
+      }
+      const dateF = dateSel ? dateSel.value : 'ALL';
+      const slotF = document.getElementById('overview-slot-filter')?.value || 'ALL';
+      const q = submittedOverviewQuery.toLowerCase(), qDigits = normalizePhoneDigits(submittedOverviewQuery);
       const filtered = md.shifts.filter(s => {
+        if (dateF !== 'ALL' && s.dateKey !== dateF) return false;
+        if (slotF !== 'ALL' && s.slotWindow !== slotF) return false;
         if (!q) return true;
         const recs = md.records.filter(r => r.shiftId === s.id);
         return recs.some(r => (r.volunteer || '').trim().toLowerCase() === q || (/^09\d{8}$/.test(qDigits) && normalizePhoneDigits(r.phone) === qDigits));
@@ -736,6 +882,215 @@
       document.getElementById('station-lock-banner')?.classList.toggle('hidden', allowed);
     }
 
+    let selectedAdminRecordIds = new Set();
+
+    function getPostRegRemindersList() {
+      if (!appState || !Array.isArray(appState.postRegReminders)) return DEFAULT_POST_REG_REMINDERS.slice();
+      return appState.postRegReminders.map(x => String(x || '').trim()).filter(Boolean);
+    }
+    function renderPostRegRemindersAdmin() {
+      const list = getPostRegRemindersList();
+      const countEl = document.getElementById('admin-post-reg-count');
+      if (countEl) countEl.textContent = `共 ${list.length} 則`;
+      const container = document.getElementById('admin-post-reg-reminders-list');
+      if (!container) return;
+      if (!list.length) {
+        container.innerHTML = '<div class="text-xs text-slate-400 py-3 text-center border border-dashed border-slate-200 rounded-xl">尚未設定提醒文字</div>';
+        return;
+      }
+      container.innerHTML = list.map((txt, idx) => `
+        <div class="flex items-center gap-2 rounded-xl border border-amber-200/80 bg-amber-50/40 px-3 py-2">
+          <span class="text-xs font-bold text-amber-950 w-6 shrink-0">${idx + 1}.</span>
+          <input type="text" value="${escapeHtml(txt)}" onchange="updatePostRegReminder(${idx}, this.value)" class="flex-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm text-slate-800" />
+          <button type="button" ${idx === 0 ? 'disabled' : ''} onclick="movePostRegReminder(${idx}, -1)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold disabled:opacity-40">↑</button>
+          <button type="button" ${idx === list.length - 1 ? 'disabled' : ''} onclick="movePostRegReminder(${idx}, 1)" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-bold disabled:opacity-40">↓</button>
+          <button type="button" onclick="deletePostRegReminder(${idx})" class="px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100">刪除</button>
+        </div>
+      `).join('');
+    }
+    function addPostRegReminder() {
+      if (!isAdminAuthenticated) return;
+      const input = document.getElementById('new-post-reg-reminder-input');
+      const val = (input?.value || '').trim();
+      if (!val) { showToast('請輸入提醒文字', 'error'); return; }
+      const list = getPostRegRemindersList();
+      list.push(val);
+      appState.postRegReminders = list;
+      appState.postRegRemindersUpdatedTs = Date.now();
+      if (input) input.value = '';
+      saveState(true);
+      renderPostRegRemindersAdmin();
+      showToast('已新增提醒文字', 'success');
+    }
+    function updatePostRegReminder(idx, val) {
+      if (!isAdminAuthenticated) return;
+      const list = getPostRegRemindersList();
+      const trimmed = String(val || '').trim();
+      if (!trimmed) { list.splice(idx, 1); } else { list[idx] = trimmed; }
+      appState.postRegReminders = list;
+      appState.postRegRemindersUpdatedTs = Date.now();
+      saveState(true);
+      renderPostRegRemindersAdmin();
+    }
+    function movePostRegReminder(idx, delta) {
+      if (!isAdminAuthenticated) return;
+      const list = getPostRegRemindersList();
+      const target = idx + delta;
+      if (target < 0 || target >= list.length) return;
+      const tmp = list[idx]; list[idx] = list[target]; list[target] = tmp;
+      appState.postRegReminders = list;
+      appState.postRegRemindersUpdatedTs = Date.now();
+      saveState(true);
+      renderPostRegRemindersAdmin();
+    }
+    function deletePostRegReminder(idx) {
+      if (!isAdminAuthenticated) return;
+      const list = getPostRegRemindersList();
+      list.splice(idx, 1);
+      appState.postRegReminders = list;
+      appState.postRegRemindersUpdatedTs = Date.now();
+      saveState(true);
+      renderPostRegRemindersAdmin();
+      showToast('已刪除提醒文字', 'success');
+    }
+
+    function resetAdminAttendanceFilters() {
+      ['admin-att-date-filter','admin-att-status-filter','admin-att-participated-filter','admin-att-slot-filter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+      const kw = document.getElementById('admin-att-keyword'); if (kw) kw.value = '';
+      renderAdminView();
+    }
+    function resetAdminRecordsFilters() {
+      ['admin-rec-date-filter','admin-rec-slot-filter','admin-rec-participated-filter'].forEach(id => { const el = document.getElementById(id); if (el) el.value = 'ALL'; });
+      const kw = document.getElementById('admin-rec-keyword'); if (kw) kw.value = '';
+      renderAdminView();
+    }
+    function setRecordAttendanceStatus(recId, status) {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recId);
+      if (!rec) return;
+      const shift = md.shifts.find(s => s.id === rec.shiftId);
+      rec.attendance = status;
+      rec.approvedHours = status === 'PRESENT' ? (shift ? shift.hours : (rec.approvedHours || 3)) : 0;
+      rec.updatedAt = Date.now();
+      saveState(true);
+      renderAdminView();
+    }
+    function setRecordApprovedHours(recId, hours) {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recId);
+      if (!rec) return;
+      rec.approvedHours = Math.max(0, Number(hours) || 0);
+      rec.updatedAt = Date.now();
+      saveState(true);
+      renderAdminView();
+    }
+    function setRecordAdminNote(recId, note) {
+      if (!isAdminAuthenticated) return;
+      const md = getCurrentMonthData(), rec = md.records.find(r => r.id === recId);
+      if (!rec) return;
+      rec.note = String(note || '').trim();
+      rec.updatedAt = Date.now();
+      saveState(true);
+    }
+    function toggleSelectAdminRecord(recId, checked) {
+      if (checked) selectedAdminRecordIds.add(recId); else selectedAdminRecordIds.delete(recId);
+      updateBatchDeleteButtonUI();
+    }
+    function toggleSelectAllAdminRecords(checked) {
+      const md = getCurrentMonthData();
+      const filtered = getFilteredAdminRecords(md);
+      if (checked) filtered.forEach(r => selectedAdminRecordIds.add(r.id));
+      else filtered.forEach(r => selectedAdminRecordIds.delete(r.id));
+      renderAdminView();
+    }
+    function updateBatchDeleteButtonUI() {
+      const btn = document.getElementById('admin-rec-batch-delete-btn');
+      if (!btn) return;
+      const cnt = selectedAdminRecordIds.size;
+      btn.disabled = cnt === 0;
+      btn.textContent = `批次刪除已選（${cnt}）`;
+    }
+    function deleteSingleRecord(recId) {
+      if (!isAdminAuthenticated) return;
+      openModal('刪除報名紀錄', '確定要刪除此筆報名紀錄嗎？此操作會同步至雲端。', () => {
+        const md = getCurrentMonthData();
+        md.records = md.records.filter(r => r.id !== recId);
+        appState.deletedRecords = appState.deletedRecords || {};
+        appState.deletedRecords[recId] = Date.now();
+        selectedAdminRecordIds.delete(recId);
+        saveState(true);
+        renderAll();
+        showToast('已刪除報名紀錄', 'success');
+      });
+    }
+    function deleteSelectedRecords() {
+      if (!isAdminAuthenticated || selectedAdminRecordIds.size === 0) return;
+      const ids = Array.from(selectedAdminRecordIds);
+      openModal('批次刪除報名紀錄', `確定要刪除已選取的 ${ids.length} 筆報名紀錄嗎？`, () => {
+        const md = getCurrentMonthData();
+        const idSet = new Set(ids);
+        const nowTs = Date.now();
+        md.records = md.records.filter(r => !idSet.has(r.id));
+        appState.deletedRecords = appState.deletedRecords || {};
+        ids.forEach(id => { appState.deletedRecords[id] = nowTs; selectedAdminRecordIds.delete(id); });
+        saveState(true);
+        renderAll();
+        showToast(`已刪除 ${ids.length} 筆紀錄`, 'success');
+      });
+    }
+    function getFilteredAdminRecords(md) {
+      const dateF = document.getElementById('admin-rec-date-filter')?.value || 'ALL';
+      const slotF = document.getElementById('admin-rec-slot-filter')?.value || 'ALL';
+      const partF = document.getElementById('admin-rec-participated-filter')?.value || 'ALL';
+      const kw = (document.getElementById('admin-rec-keyword')?.value || '').trim().toLowerCase();
+      const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      return md.records.filter(r => {
+        const s = sMap[r.shiftId];
+        if (dateF !== 'ALL' && (!s || s.dateKey !== dateF)) return false;
+        if (slotF !== 'ALL' && (!s || s.slotWindow !== slotF)) return false;
+        if (partF !== 'ALL' && (r.participated || '') !== partF) return false;
+        if (kw) {
+          const hay = `${r.volunteer||''} ${r.phone||''} ${r.emergencyContact||''} ${r.emergencyPhone||''}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+    }
+    function downloadFile(filename, mime, content) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+    function exportRecordsExcel() {
+      const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const rows = md.records.map(r => {
+        const s = sMap[r.shiftId];
+        return `<tr><td>${escapeHtml(r.timestamp||'')}</td><td>${escapeHtml(r.volunteer||'')}</td><td>${escapeHtml(r.phone||'')}</td><td>${escapeHtml(r.emergencyContact||'')}</td><td>${escapeHtml(r.emergencyPhone||'')}</td><td>${escapeHtml(r.participated||'')}</td><td>${escapeHtml(s?s.label:r.shiftId)}</td></tr>`;
+      }).join('');
+      downloadFile('菩薩寺臘八粥報名明細_2027.xls', 'application/vnd.ms-excel;charset=utf-8', `<html><head><meta charset="utf-8"/></head><body><table border="1"><tr><th>時間</th><th>姓名</th><th>手機</th><th>緊急聯絡人</th><th>緊急手機</th><th>參與過</th><th>時段</th></tr>${rows}</table></body></html>`);
+    }
+    function exportStatsExcel() {
+      const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const rows = md.records.map(r => {
+        const s = sMap[r.shiftId];
+        return `<tr><td>${escapeHtml(r.volunteer||'')}</td><td>${escapeHtml(r.phone||'')}</td><td>${escapeHtml(r.participated||'')}</td><td>${escapeHtml(s?s.label:r.shiftId)}</td><td>${escapeHtml(r.attendance||'PENDING')}</td><td>${Number(r.approvedHours||0)}</td><td>${escapeHtml(r.note||'')}</td></tr>`;
+      }).join('');
+      downloadFile('菩薩寺臘八粥出勤與時數_2027.xls', 'application/vnd.ms-excel;charset=utf-8', `<html><head><meta charset="utf-8"/></head><body><table border="1"><tr><th>姓名</th><th>手機</th><th>參與過</th><th>時段</th><th>狀態</th><th>核定時數</th><th>備註</th></tr>${rows}</table></body></html>`);
+    }
+    function exportStatsCSV() {
+      const md = getCurrentMonthData(), sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const lines = ['姓名,手機,參與過,時段,狀態,核定時數,備註'];
+      md.records.forEach(r => {
+        const s = sMap[r.shiftId];
+        const vals = [r.volunteer, r.phone, r.participated, s?s.label:r.shiftId, r.attendance||'PENDING', Number(r.approvedHours||0), r.note||''].map(v => `"${String(v||'').replace(/"/g,'""')}"`);
+        lines.push(vals.join(','));
+      });
+      downloadFile('菩薩寺臘八粥出勤與時數_2027.csv', 'text/csv;charset=utf-8', '﻿' + lines.join('\n'));
+    }
+
     function renderAdminView() {
       if (!isAdminAuthenticated) return;
       document.getElementById('gas-webhook-url').value = gasWebhookUrl;
@@ -743,12 +1098,87 @@
       document.getElementById('station-device-id').textContent = stationDeviceId;
       document.getElementById('station-mode-toggle').checked = isStationDeviceLocked;
       document.getElementById('station-mode-toggle-label').textContent = isStationDeviceLocked ? '已鎖定為報到台裝置' : '此裝置未鎖定為報到台';
+      renderPostRegRemindersAdmin();
+
       const md = getCurrentMonthData();
-      document.getElementById('admin-shift-quotas-body').innerHTML = md.shifts.map(s => {
+      const sMap = Object.fromEntries(md.shifts.map(s => [s.id, s]));
+      const dateOptions = Array.from(new Set(md.shifts.map(s => s.dateKey))).map(dk => {
+        const sh = md.shifts.find(x => x.dateKey === dk);
+        return `<option value="${dk}">${escapeHtml(sh ? sh.datePrefix : dk)}</option>`;
+      }).join('');
+      ['admin-att-date-filter','admin-rec-date-filter','admin-quota-date-filter'].forEach(id => {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        const prev = sel.value || 'ALL';
+        sel.innerHTML = '<option value="ALL">全部發心日期</option>' + dateOptions;
+        sel.value = prev;
+      });
+
+      // Attendance table
+      const attDate = document.getElementById('admin-att-date-filter')?.value || 'ALL';
+      const attStatus = document.getElementById('admin-att-status-filter')?.value || 'ALL';
+      const attPart = document.getElementById('admin-att-participated-filter')?.value || 'ALL';
+      const attSlot = document.getElementById('admin-att-slot-filter')?.value || 'ALL';
+      const attKw = (document.getElementById('admin-att-keyword')?.value || '').trim().toLowerCase();
+      const attRows = md.records.filter(r => {
+        const s = sMap[r.shiftId];
+        if (attDate !== 'ALL' && (!s || s.dateKey !== attDate)) return false;
+        if (attStatus !== 'ALL' && (r.attendance || 'PENDING') !== attStatus) return false;
+        if (attPart !== 'ALL' && (r.participated || '') !== attPart) return false;
+        if (attSlot !== 'ALL' && (!s || s.slotWindow !== attSlot)) return false;
+        if (attKw && !`${r.volunteer||''} ${r.phone||''} ${r.note||''}`.toLowerCase().includes(attKw)) return false;
+        return true;
+      });
+      document.getElementById('admin-att-filter-summary').textContent = `顯示 ${attRows.length} / ${md.records.length} 筆`;
+      document.getElementById('admin-attendance-body').innerHTML = attRows.length ? attRows.map(r => {
+        const s = sMap[r.shiftId];
+        const st = r.attendance || 'PENDING';
+        return `<tr>
+          <td class="py-2.5 px-4 text-xs font-bold">${escapeHtml(r.volunteer||'')}</td>
+          <td class="py-2.5 px-4 text-xs">${escapeHtml(r.participated||'-')}</td>
+          <td class="py-2.5 px-4 text-xs">${escapeHtml(s?s.label:r.shiftId)}</td>
+          <td class="py-2.5 px-4 text-center text-xs">${r.checkInTime||'--:--'} / ${r.checkOutTime||'--:--'}</td>
+          <td class="py-2.5 px-4 text-center">
+            <select onchange="setRecordAttendanceStatus('${r.id}', this.value)" class="px-2 py-1 rounded border text-xs font-bold">
+              <option value="PENDING" ${st==='PENDING'?'selected':''}>待出席</option>
+              <option value="PRESENT" ${st==='PRESENT'?'selected':''}>已出席</option>
+              <option value="ABSENT" ${st==='ABSENT'?'selected':''}>未出席</option>
+            </select>
+          </td>
+          <td class="py-2.5 px-4 text-center"><input type="number" min="0" step="0.5" value="${Number(r.approvedHours||0)}" onchange="setRecordApprovedHours('${r.id}', this.value)" class="w-16 px-2 py-1 rounded border text-xs text-center" /></td>
+          <td class="py-2.5 px-4"><input type="text" value="${escapeHtml(r.note||'')}" onchange="setRecordAdminNote('${r.id}', this.value)" class="w-40 px-2 py-1 rounded border text-xs" /></td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">查無符合條件的出勤紀錄</td></tr>';
+
+      // Records table
+      const recRows = getFilteredAdminRecords(md);
+      document.getElementById('record-count-badge').textContent = `共 ${md.records.length} 筆`;
+      document.getElementById('admin-rec-filter-summary').textContent = `顯示 ${recRows.length} / ${md.records.length} 筆`;
+      const selectAll = document.getElementById('admin-rec-select-all');
+      if (selectAll) selectAll.checked = recRows.length > 0 && recRows.every(r => selectedAdminRecordIds.has(r.id));
+      updateBatchDeleteButtonUI();
+      document.getElementById('admin-records-body').innerHTML = recRows.length ? recRows.map(r => {
+        const s = sMap[r.shiftId];
+        return `<tr>
+          <td class="py-2.5 px-3 text-center"><input type="checkbox" ${selectedAdminRecordIds.has(r.id)?'checked':''} onchange="toggleSelectAdminRecord('${r.id}', this.checked)" class="w-4 h-4 accent-rose-600 rounded cursor-pointer" /></td>
+          <td class="py-2.5 px-4 text-xs text-slate-500">${escapeHtml(r.timestamp||'')}</td>
+          <td class="py-2.5 px-4 text-xs"><div class="font-bold text-slate-800">${escapeHtml(r.volunteer||'')}</div><div class="text-slate-500">${escapeHtml(r.phone||'')}</div></td>
+          <td class="py-2.5 px-4 text-xs">${escapeHtml(r.emergencyContact||'-')} ${r.emergencyPhone?`(${escapeHtml(r.emergencyPhone)})`:''}</td>
+          <td class="py-2.5 px-4 text-center text-xs">${escapeHtml(r.participated||'-')}</td>
+          <td class="py-2.5 px-4 text-xs">${escapeHtml(s?s.label:r.shiftId)}</td>
+          <td class="py-2.5 px-4 text-center"><button type="button" onclick="deleteSingleRecord('${r.id}')" class="px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold hover:bg-rose-100">刪除</button></td>
+        </tr>`;
+      }).join('') : '<tr><td colspan="7" class="py-8 text-center text-xs text-slate-400">查無符合條件的報名紀錄</td></tr>';
+
+      // Quotas table
+      const qDate = document.getElementById('admin-quota-date-filter')?.value || 'ALL';
+      const qShifts = md.shifts.filter(s => qDate === 'ALL' || s.dateKey === qDate);
+      document.getElementById('admin-shift-quotas-body').innerHTML = qShifts.map(s => {
         const booked = getShiftBookedCount(md, s.id), rem = Math.max(0, s.needed - booked);
         return `<tr><td class="py-2.5 px-4 text-xs font-bold">${escapeHtml(s.datePrefix)}</td><td class="py-2.5 px-4 text-xs">${escapeHtml(s.slotWindow)}</td><td class="py-2.5 px-4 text-center text-xs">${booked} 人</td><td class="py-2.5 px-4 text-center"><input type="number" min="${booked}" value="${s.needed}" onchange="updateShiftNeededQuota('${s.id}', this.value)" class="w-20 px-2 py-1 rounded border text-xs text-center" /></td><td class="py-2.5 px-4 text-center text-xs">${rem <= 0 ? '已額滿' : `尚需 ${rem} 人`}</td></tr>`;
       }).join('');
     }
+
     function updateShiftNeededQuota(id, val) {
       const md = getCurrentMonthData(), s = md.shifts.find(x => x.id === id);
       if (!s) return;
